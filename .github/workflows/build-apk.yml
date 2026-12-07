@@ -1,0 +1,68 @@
+name: Build AS Mobitech APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Prepare test app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("android/app/build.gradle.kts")
+          s = p.read_text()
+          s = s.replace('id("com.google.gms.google-services")', '')
+          s = s.replace('id("com.google.firebase.crashlytics")', '')
+          p.write_text(s)
+
+          p = Path("lib/main.dart")
+          s = p.read_text()
+          start = s.index("  await Firebase.initializeApp(")
+          end = s.index("  // Allow self-signed certificates")
+          s = s[:start] + s[end:]
+          p.write_text(s)
+
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          s = s.replace('android:label="Cartxis"', 'android:label="AS Mobitech"')
+          p.write_text(s)
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --debug
+
+      - name: Rename APK
+        run: |
+          cp build/app/outputs/flutter-apk/app-debug.apk AS-Mobitech.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AS-Mobitech-APK
+          path: AS-Mobitech.apk
+          if-no-files-found: error
