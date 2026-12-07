@@ -14,7 +14,7 @@ class ApiConfig {
   // Android emulator: 10.0.2.2 = host machine loopback; nginx vhost selected via Host header
   static const String _iosBaseUrl     = 'https://cartxis.test';
   static const String _androidBaseUrl = 'https://10.0.2.2'; // No path prefix — Host header routes to vhost root
-  static const String productionBaseUrl = 'https://demo.cartxis.com';
+  static const String productionBaseUrl = 'https://ecom.siruloo.com';
 
   // Sent as Host header on Android dev so nginx routes to the cartxis.test vhost
   static const String devDomain = 'cartxis.test';
