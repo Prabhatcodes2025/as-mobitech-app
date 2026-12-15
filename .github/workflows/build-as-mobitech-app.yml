@@ -12,13 +12,15 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Checkout original Flutter source
+      - name: Checkout source code
         uses: actions/checkout@v4
 
-      - name: Apply AS Mobitech redesign
+      - name: Apply V6 app update
         run: |
-          test -f as-mobitech-app-patch.zip
-          unzip -o as-mobitech-app-patch.zip
+          test -f as-mobitech-app-v6-otp-cart.zip
+          unzip -o as-mobitech-app-v6-otp-cart.zip
+          test -f lib/data/services/phone_auth_service.dart
+          test -f lib/presentation/screens/auth/phone_auth_screen.dart
           test -f lib/presentation/widgets/store_catalogue.dart
           grep -q 'https://asmobitech.in' lib/core/config/api_config.dart
 
@@ -38,7 +40,7 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Check Dart syntax and migration tests
+      - name: Check Dart and tests
         run: |
           dart format --output=none lib test/as_mobitech_media_test.dart
           flutter test test/as_mobitech_media_test.dart
