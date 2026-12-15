@@ -1,0 +1,57 @@
+name: Build AS Mobitech APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout original Flutter source
+        uses: actions/checkout@v4
+
+      - name: Apply AS Mobitech redesign
+        run: |
+          test -f as-mobitech-app-patch.zip
+          unzip -o as-mobitech-app-patch.zip
+          test -f lib/presentation/widgets/store_catalogue.dart
+          grep -q 'https://asmobitech.in' lib/core/config/api_config.dart
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Check Dart syntax and migration tests
+        run: |
+          dart format --output=none lib test/as_mobitech_media_test.dart
+          flutter test test/as_mobitech_media_test.dart
+
+      - name: Build QA APK
+        run: flutter build apk --debug
+
+      - name: Prepare APK
+        run: cp build/app/outputs/flutter-apk/app-debug.apk AS-Mobitech.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AS-Mobitech-APK
+          path: AS-Mobitech.apk
+          if-no-files-found: error
