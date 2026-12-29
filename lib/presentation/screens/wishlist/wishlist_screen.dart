@@ -1,3 +1,4 @@
+import 'package:cartxis_app/presentation/utils/variant_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:cartxis_app/core/constants/app_colors.dart';
 import 'package:cartxis_app/presentation/widgets/price_text.dart';
@@ -85,96 +86,93 @@ class _WishlistScreenState extends State<WishlistScreen> {
     }
   }
 
+  bool _movingToCart = false;
+
   Future<void> _addToCart(WishlistItemModel item) async {
+    if (_movingToCart) return;
+    _movingToCart = true;
+
     try {
-      // Use the move-to-cart API endpoint
-      await _wishlistService.moveToCart(item.id);
+      final selected = await VariantSelector.select(
+        context, item.product,
+      );
 
-      if (mounted) {
-        setState(() {
-          _wishlistItems.removeWhere((i) => i.id == item.id);
-        });
+      if (!mounted || selected == null) return;
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${item.product.name} moved to cart'),
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: AppColors.primary,
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      if (!selected.canPurchase) {
+        throw Exception('Product unavailable');
       }
+
+      await _cartService.addToCart(
+        productId: selected.id,
+        quantity: selected.minimumOrderQuantity,
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${selected.name} added to cart'),
+          backgroundColor: Colors.green,
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to move to cart: ${e.toString()}'),
+            content: Text('Unable to add: $e'),
             backgroundColor: Colors.red,
           ),
         );
       }
+    } finally {
+      _movingToCart = false;
     }
   }
 
   Future<void> _moveAllToCart() async {
-    final availableItems =
-        _wishlistItems.where((item) => item.product.inStock).toList();
+    if (_movingToCart) return;
 
-    if (availableItems.isEmpty) {
+    final items = _wishlistItems.where(
+      (item) => !item.product.hasVariants &&
+                item.product.canPurchase,
+    ).toList();
+
+    if (items.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('No available items to add'),
-          behavior: SnackBarBehavior.floating,
+          content: Text('Select models individually for variant products'),
         ),
       );
       return;
     }
 
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Move to Cart'),
-        content: Text('Move ${availableItems.length} items to cart?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('CANCEL'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(context);
+    _movingToCart = true;
+    int added = 0;
 
-              // Add all items to cart
-              for (final item in availableItems) {
-                try {
-                  await _cartService.addToCart(
-                    productId: item.product.id,
-                    quantity: 1,
-                  );
-                } catch (e) {
-                  // Continue with other items if one fails
-                }
-              }
+    try {
+      for (final item in items) {
+        try {
+          await _cartService.addToCart(
+            productId: item.product.id,
+            quantity: item.product.minimumOrderQuantity,
+          );
+          added++;
+        } catch (_) {
+          // Count successful additions only.
+        }
+      }
 
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content:
-                        Text('${availableItems.length} items added to cart'),
-                    behavior: SnackBarBehavior.floating,
-                    backgroundColor: AppColors.primary,
-                  ),
-                );
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-            ),
-            child: const Text('MOVE'),
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$added of ${items.length} items added. Select variant products individually.'),
           ),
-        ],
-      ),
-    );
+        );
+      }
+    } finally {
+      _movingToCart = false;
+    }
   }
 
   Color _getStockColor(String status, bool isDark) {
@@ -492,7 +490,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
                         ),
                       const Spacer(),
                       GestureDetector(
-                        onTap: isAvailable ? () => _addToCart(item) : null,
+                        onTap: (product.hasVariants || product.canPurchase) ? () => _addToCart(item) : null,
                         child: Container(
                           width: 26,
                           height: 26,
@@ -502,11 +500,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
                                 : Colors.grey.shade400,
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(
-                            Icons.add,
-                            size: 16,
-                            color: Colors.white,
-                          ),
+                          child: Icon(product.hasVariants ? Icons.list_alt : Icons.add, size: 16, color: Colors.white),
                         ),
                       ),
                     ],

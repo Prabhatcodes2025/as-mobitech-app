@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:cartxis_app/presentation/widgets/price_text.dart';
 import 'package:cartxis_app/core/constants/app_colors.dart';
 import 'package:cartxis_app/data/services/checkout_service.dart';
 import 'package:cartxis_app/presentation/screens/checkout/payment_screen.dart';
 
 class ShippingScreen extends StatefulWidget {
   final Map<String, dynamic> selectedAddress;
+  final int? billingAddressId;
   
   const ShippingScreen({
     super.key,
     required this.selectedAddress,
+    this.billingAddressId,
   });
 
   @override
@@ -21,6 +24,7 @@ class _ShippingScreenState extends State<ShippingScreen> {
   List<dynamic> _paymentMethods = [];
   String? _selectedShipping;
   bool _isLoading = true;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -187,10 +191,11 @@ class _ShippingScreenState extends State<ShippingScreen> {
 
                     // Continue Button
                     ElevatedButton(
-                      onPressed: _isLoading || _selectedShipping == null
+                      onPressed: _isLoading || _isSaving || _selectedShipping == null
                           ? null
                           : () async {
                               // Set selected shipping method
+                              setState(() => _isSaving = true);
                               try {
                                 await _checkoutService.setShippingMethod(_selectedShipping!);
                                 
@@ -212,6 +217,7 @@ class _ShippingScreenState extends State<ShippingScreen> {
                                         paymentMethods: _paymentMethods,
                                         checkoutSummary: checkoutSummary,
                                         selectedAddress: widget.selectedAddress,
+                                        billingAddressId: widget.billingAddressId,
                                         selectedShippingMethod: selectedShippingMethod,
                                       ),
                                     ),
@@ -226,6 +232,8 @@ class _ShippingScreenState extends State<ShippingScreen> {
                                     ),
                                   );
                                 }
+                              } finally {
+                                if (mounted) setState(() => _isSaving = false);
                               }
                             },
                       style: ElevatedButton.styleFrom(
@@ -347,9 +355,10 @@ class _ShippingScreenState extends State<ShippingScreen> {
     final String code = option['code'] ?? '';
     final String name = option['name'] ?? '';
     final String description = option['description'] ?? '';
+    final cost = double.tryParse((option['cost'] ?? option['price'] ?? option['shipping_cost'] ?? option['rate']).toString());
 
     return GestureDetector(
-      onTap: () {
+      onTap: _isSaving ? null : () {
         setState(() {
           _selectedShipping = code;
         });
@@ -448,6 +457,9 @@ class _ShippingScreenState extends State<ShippingScreen> {
                               : Colors.grey.shade600,
                         ),
                       ),
+                      const SizedBox(height: 8),
+                      if (cost != null) StyledPriceText(amount: cost)
+                      else const Text('Charges confirmed at checkout'),
                     ],
                   ),
                 ),

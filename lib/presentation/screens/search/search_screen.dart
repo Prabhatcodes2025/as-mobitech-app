@@ -1,3 +1,6 @@
+import '../../utils/catalog_cart_controller.dart';
+import '../../widgets/catalog_quantity_control.dart';
+import 'package:cartxis_app/presentation/utils/variant_selector.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:cartxis_app/core/constants/app_colors.dart';
@@ -45,6 +48,7 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
+    _catalogCart.refresh();
     _searchController.text = widget.initialQuery ?? '';
     _loadCategories();
     if (widget.initialQuery != null && widget.initialQuery!.isNotEmpty) {
@@ -71,6 +75,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _searchFocusNode.dispose();
     _minPriceController.dispose();
     _maxPriceController.dispose();
+     _catalogCart.dispose();
     super.dispose();
   }
   
@@ -150,78 +155,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _performSearch();
   }
 
-  Future<void> _addToCart(ProductModel product) async {
-    // Prevent duplicate calls
-    if (_isAddingToCart) {
-      return;
-    }
-
-    if (!await CartFeedback.ensureLoggedIn(context)) {
-      return;
-    }
-
-    setState(() {
-      _isAddingToCart = true;
-    });
-
-    try {
-      // Show loading indicator
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Row(
-            children: [
-              SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              ),
-              SizedBox(width: 12),
-              Text('Adding to cart...'),
-            ],
-          ),
-          duration: Duration(seconds: 1),
-        ),
-      );
-
-      await _cartService.addToCart(
-        productId: product.id,
-        quantity: 1,
-      );
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).clearSnackBars();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white, size: 20),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text('${product.name} added to cart'),
-                ),
-              ],
-            ),
-            backgroundColor: Colors.green,
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        CartFeedback.showAddError(context, e);
-      }
-    } finally {
-      // Always reset the flag after operation completes
-      if (mounted) {
-        setState(() {
-          _isAddingToCart = false;
-        });
-      }
-    }
-  }
+  final _catalogCart = CatalogCartController();
 
   @override
   Widget build(BuildContext context) {
@@ -675,7 +609,7 @@ class _SearchScreenState extends State<SearchScreen> {
               child: GridView.builder(
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 2,
-                  childAspectRatio: 0.68,
+                  mainAxisExtent: 350,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
                 ),
@@ -757,7 +691,7 @@ class _SearchScreenState extends State<SearchScreen> {
           padding: const EdgeInsets.all(16),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 2,
-            childAspectRatio: 0.68,
+            mainAxisExtent: 350,
             crossAxisSpacing: 16,
             mainAxisSpacing: 16,
           ),
@@ -787,13 +721,15 @@ class _SearchScreenState extends State<SearchScreen> {
     }
 
     return GestureDetector(
-      onTap: () {
-        Navigator.pushNamed(
+      onTap: () async {
+  await Navigator.pushNamed(
           context,
           '/product-detail',
           arguments: product,
         );
-      },
+  if (!mounted) return;
+  await _catalogCart.refresh();
+},
       child: Container(
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF1A2633) : Colors.white,
@@ -908,7 +844,25 @@ class _SearchScreenState extends State<SearchScreen> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 6),
+                  Text(
+  'MOQ: ${product.minimumOrderQuantity}',
+  maxLines: 1,
+  style: const TextStyle(
+    fontSize: 11,
+    color: Colors.grey,
+  ),
+),
+if (product.hasVariants)
+  const Text(
+    'Select Model',
+    maxLines: 1,
+    style: TextStyle(
+      fontSize: 10,
+      fontWeight: FontWeight.w600,
+      color: Color(0xFFB8860B),
+    ),
+  ),
+const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -918,7 +872,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '\$${product.finalPrice.toStringAsFixed(2)}',
+                              '₹${product.finalPrice.toStringAsFixed(2)}',
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
@@ -928,7 +882,7 @@ class _SearchScreenState extends State<SearchScreen> {
                             if (product.discountPercentage > 0) ...[
                               const SizedBox(height: 2),
                               Text(
-                                '\$${product.price.toStringAsFixed(2)}',
+                                '₹${product.price.toStringAsFixed(2)}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: Colors.grey.shade500,
@@ -939,24 +893,12 @@ class _SearchScreenState extends State<SearchScreen> {
                           ],
                         ),
                       ),
-                      GestureDetector(
-                        onTap: () {
-                          _addToCart(product);
-                        },
-                        child: Container(
-                          width: 26,
-                          height: 26,
-                          decoration: const BoxDecoration(
-                            color: AppColors.primary,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.add,
-                            size: 16,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
+                      Expanded(
+  child: CatalogQuantityControl(
+    product: product,
+    controller: _catalogCart,
+  ),
+),
                     ],
                   ),
                 ],
@@ -968,3 +910,4 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 }
+

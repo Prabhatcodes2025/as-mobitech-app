@@ -5,6 +5,7 @@ import 'package:cartxis_app/data/services/cart_service.dart';
 import 'package:cartxis_app/data/services/checkout_service.dart';
 import 'package:cartxis_app/presentation/screens/checkout/checkout_screen.dart';
 import '../../widgets/price_text.dart';
+import 'package:cartxis_app/data/services/app_settings_service.dart';
 
 class CartScreen extends StatefulWidget {
   final VoidCallback? onCartChanged;
@@ -21,6 +22,9 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
   final CartService _cartService = CartService();
   final CheckoutService _checkoutService = CheckoutService();
 
+  double? _minimumOrder = 3000;
+  String _cartNote = '';
+  bool get _belowMinimum => _minimumOrder != null && _cart != null && _cart!.summary.subtotal < _minimumOrder!;
   CartModel? _cart;
   bool _isLoading = true;
   String? _error;
@@ -75,9 +79,12 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
   Future<void> _fetchCart() async {
     try {
       final cart = await _cartService.getCart();
+      final settings = await AppSettingsService().fetchSettings();
       if (mounted) {
         setState(() {
           _cart = cart;
+          _minimumOrder = double.tryParse('${settings?['business_minimum_order'] ?? settings?['minimum_order'] ?? ''}') ?? 3000;
+          _cartNote = '${settings?['business_cart_note'] ?? settings?['cart_note'] ?? ''}';
           _isLoading = false;
         });
       }
@@ -97,16 +104,42 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _updateQuantity(int cartItemId, int newQuantity) async {
-    if (newQuantity < 1) return;
-    if (_updatingItems.contains(cartItemId)) return; // debounce rapid taps
+    if (!mounted || _cart == null) return;
+    if (_updatingItems.contains(cartItemId)) return;
+
+    final matches = _cart!.items.where(
+      (item) => item.id == cartItemId,
+    );
+
+    if (matches.isEmpty) return;
+
+    final item = matches.first;
+    final product = item.product;
+
+    if (newQuantity < product.minimumOrderQuantity) {
+      await _removeItem(cartItemId, product.name);
+      return;
+    }
+
+    if (!product.canPurchase ||
+        !product.isValidQuantity(newQuantity)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Quantity exceeds available stock or order limit'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
 
     setState(() => _updatingItems.add(cartItemId));
 
     try {
-      await _cartService.updateCartItem(
+      final updated = await _cartService.updateCartItem(
         cartItemId: cartItemId,
         quantity: newQuantity,
       );
+      if (!updated) throw Exception('Quantity update rejected');
       widget.onCartChanged?.call();
       await _silentReload(); // no full-screen spinner
     } catch (e) {
@@ -145,7 +178,7 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
 
     if (confirmed == true) {
       try {
-        await _cartService.removeFromCart(cartItemId);
+        if (!await _cartService.removeFromCart(cartItemId)) throw Exception('Unable to remove item');
         widget.onCartChanged?.call();
         await _silentReload(); // no full-screen spinner
 
@@ -394,9 +427,9 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
                 width: 80,
                 height: 80,
                 color: isDark ? const Color(0xFF0D1B2A) : Colors.grey.shade100,
-                child: item.product.images.isNotEmpty
+                child: item.product.primaryImage.isNotEmpty
                     ? Image.network(
-                        _getImageUrl(item.product.images.first),
+                        item.product.primaryImage,
                         fit: BoxFit.cover,
                         errorBuilder: (context, error, stackTrace) {
                           return Icon(
@@ -437,7 +470,23 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
                     fontSize: 12,
                     color: Colors.grey.shade500,
                   ),
-                  const SizedBox(height: 8),
+                  Text(
+  'MOQ: ${item.product.minimumOrderQuantity}',
+  style: TextStyle(
+    fontSize: 12,
+    color: isDark ? Colors.white70 : Colors.grey.shade700,
+  ),
+),
+if (!item.product.isValidQuantity(item.quantity) ||
+    !item.product.canPurchase)
+  const Text(
+    'Please correct the quantity or remove this item',
+    style: TextStyle(
+      color: Colors.red,
+      fontSize: 11,
+    ),
+  ),
+const SizedBox(height: 8),
                   // ── bottom row: qty controls + delete ──
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -607,6 +656,15 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
             isDark,
             isTotal: true,
           ),
+          if (_belowMinimum) ...[
+            const SizedBox(height: 12),
+            Text('Minimum order: ₹${_minimumOrder!.toStringAsFixed(0)}. Add products worth ₹${(_minimumOrder! - _cart!.summary.subtotal).toStringAsFixed(2)} more.', style: const TextStyle(color: Colors.red)),
+          ],
+          ...[
+            const SizedBox(height: 12),
+            const Text('Important Note', style: TextStyle(fontWeight: FontWeight.bold)),
+            Text(_cartNote.trim().isNotEmpty ? _cartNote : 'Delivery charges and available payment methods are confirmed at checkout.'),
+          ],
         ],
       ),
     );
@@ -681,6 +739,31 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
               child: ElevatedButton(
                 onPressed: () async {
                   try {
+                    if (_isLoading || _error != null ||
+    _updatingItems.isNotEmpty || _cart == null) {
+  return;
+}
+
+if (_cart!.items.any((item) =>
+    !item.product.canPurchase ||
+    !item.product.isValidQuantity(item.quantity))) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('Please correct invalid cart quantities before checkout'),
+      backgroundColor: Colors.red,
+    ),
+  );
+  return;
+}
+
+                    if (_belowMinimum) {
+                      if (widget.onContinueShopping != null) {
+                        widget.onContinueShopping!();
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add more products to reach the minimum order.')));
+                      }
+                      return;
+                    }
                     // Show loading
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -737,9 +820,9 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: const Text(
-                  'Checkout',
-                  style: TextStyle(
+                child: Text(
+                  _belowMinimum ? 'Add More Products' : 'Checkout',
+                  style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),

@@ -3,6 +3,7 @@ import 'package:cartxis_app/core/constants/app_colors.dart';
 import 'package:cartxis_app/data/services/order_service.dart';
 import 'package:cartxis_app/presentation/widgets/price_text.dart';
 import 'package:intl/intl.dart';
+import 'order_detail_screen.dart';
 
 class OrderListScreen extends StatefulWidget {
   const OrderListScreen({super.key});
@@ -80,7 +81,7 @@ class _OrderListScreenState extends State<OrderListScreen>
   // ------------------------------------------------------------------ data --
 
   Future<void> _loadOrdersForTab(int tabIndex, {bool refresh = false}) async {
-    if (_loadingMap[tabIndex] == true) return;
+    if (!mounted || _loadingMap[tabIndex] == true) return;
 
     if (refresh) {
       setState(() {
@@ -114,9 +115,11 @@ class _OrderListScreenState extends State<OrderListScreen>
         _loadingMap[tabIndex] = false;
         _pageMap[tabIndex] = page;
         final existing = List<Order>.from(_ordersCache[tabIndex] ?? []);
-        _ordersCache[tabIndex] = [...existing, ...result.orders];
+        final seen = existing.map((o) => o.id).toSet();
+        final fresh = result.orders.where((o) => seen.add(o.id)).toList();
+        _ordersCache[tabIndex] = [...existing, ...fresh];
         // Use server-provided pagination info to stop the loader accurately
-        _hasMoreMap[tabIndex] = result.hasMore;
+        _hasMoreMap[tabIndex] = result.hasMore && fresh.isNotEmpty;
       });
     } catch (e) {
       if (!mounted) return;
@@ -585,9 +588,9 @@ class _OrderListScreenState extends State<OrderListScreen>
                           overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 4),
-                        if (order.itemsCount > 1)
+                        if (order.items.length > 1)
                           Text(
-                            '+ ${order.itemsCount - 1} other item${order.itemsCount - 1 > 1 ? "s" : ""}',
+                            '+ ${order.items.length - 1} other item${order.items.length - 1 > 1 ? "s" : ""}',
                             style: TextStyle(
                               fontSize: 12,
                               color: isDark
@@ -727,13 +730,11 @@ class _OrderListScreenState extends State<OrderListScreen>
   }
 
   void _navigateToDetail(Order order) {
-    Navigator.pushNamed(context, '/order-detail', arguments: {
-      'orderId': order.id,
-      'orderNumber': order.orderNumber,
-      'orderDate': _formatDate(order.createdAt),
-      'orderStatus': _capitalize(order.status),
-      'totalAmount': order.total,
-    });
+    Navigator.push(context, MaterialPageRoute(builder: (_) => OrderDetailScreen(
+      orderId: order.id, orderNumber: order.orderNumber,
+      orderDate: _formatDate(order.createdAt), orderStatus: order.status,
+      totalAmount: order.total,
+    )));
   }
 
   // --------------------------------------------------------- empty / error --

@@ -1,3 +1,6 @@
+import '../../utils/catalog_cart_controller.dart';
+import '../../widgets/catalog_quantity_control.dart';
+import 'package:cartxis_app/presentation/utils/variant_selector.dart';
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../data/models/product_model.dart';
@@ -41,6 +44,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
   @override
   void initState() {
     super.initState();
+    _catalogCart.refresh();
     _loadProducts();
     _scrollController.addListener(_onScroll);
   }
@@ -48,6 +52,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
   @override
   void dispose() {
     _scrollController.dispose();
+     _catalogCart.dispose();
     super.dispose();
   }
 
@@ -99,7 +104,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
   }
 
   Future<void> _loadMoreProducts() async {
-    if (_isLoadingMore || !_hasMore) return;
+    if (_isLoading || _isLoadingMore || !_hasMore) return;
 
     try {
       setState(() {
@@ -133,73 +138,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
     }
   }
 
-  Future<void> _addToCart(ProductModel product) async {
-    if (_isAddingToCart) return;
-
-    if (!await CartFeedback.ensureLoggedIn(context)) {
-      return;
-    }
-
-    setState(() {
-      _isAddingToCart = true;
-    });
-
-    try {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Row(
-            children: [
-              SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              ),
-              SizedBox(width: 12),
-              Text('Adding to cart...'),
-            ],
-          ),
-          duration: Duration(seconds: 1),
-        ),
-      );
-
-      await _cartService.addToCart(
-        productId: product.id,
-        quantity: 1,
-      );
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).clearSnackBars();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white, size: 20),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text('${product.name} added to cart'),
-                ),
-              ],
-            ),
-            backgroundColor: Colors.green,
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        CartFeedback.showAddError(context, e);
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isAddingToCart = false;
-        });
-      }
-    }
-  }
+  final _catalogCart = CatalogCartController();
 
   Future<void> _toggleWishlist(ProductModel product) async {
     try {
@@ -368,7 +307,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
             crossAxisCount: _isGridView ? 2 : 1,
             // Fixed heights prevent RenderFlex overflows when the image + details
             // exceed the computed height (this was happening in list mode).
-            mainAxisExtent: _isGridView ? 300 : 230,
+            mainAxisExtent: 365,
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
           ),
@@ -414,12 +353,12 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
       onRefresh: _loadProducts,
       child: GridView.builder(
         controller: _scrollController,
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(8),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: _isGridView ? 2 : 1,
           // Fixed heights prevent RenderFlex overflows when the image + details
           // exceed the computed height (this was happening in list mode).
-          mainAxisExtent: _isGridView ? 300 : 230,
+          mainAxisExtent: 365,
           crossAxisSpacing: 12,
           mainAxisSpacing: 12,
         ),
@@ -441,7 +380,10 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
     );
   }
 
-  Widget _buildProductCard(ProductModel product, bool isDark) {
+  final Map<int, int> _selectedModels = {};
+  Widget _buildProductCard(ProductModel parent, bool isDark) {
+    final models = <int, ProductModel>{parent.id: parent, for (final v in parent.variants) v.id: v};
+    final product = models[_selectedModels[parent.id]] ?? parent;
     String imageUrl = '';
     if (product.images.isNotEmpty) {
       final firstImage = product.images[0];
@@ -456,13 +398,12 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
     }
 
     return GestureDetector(
-      onTap: () {
-        Navigator.pushNamed(
-          context,
+      onTap: () async {
+  await Navigator.of(context, rootNavigator: true).pushNamed(
           '/product-detail',
           arguments: {
             'product': {
-              'id': product.id,
+              'id': parent.id,
               'sku': product.sku,
               'name': product.name,
               'description': product.description ?? product.shortDescription,
@@ -479,7 +420,9 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
             }
           },
         );
-      },
+  if (!mounted) return;
+  await _catalogCart.refresh();
+},
       child: Container(
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF182430) : Colors.white,
@@ -499,7 +442,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
             Stack(
               children: [
                 Container(
-                  height: 140,
+                  height: 155,
                   decoration: BoxDecoration(
                     color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
                     borderRadius: const BorderRadius.vertical(
@@ -514,7 +457,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
                           child: Image.network(
                             imageUrl,
                             width: double.infinity,
-                            fit: BoxFit.cover,
+                            fit: BoxFit.contain,
                             errorBuilder: (context, error, stackTrace) {
                               return const Center(
                                 child: Icon(Icons.image, size: 50),
@@ -593,17 +536,28 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
                       product.brand is Map<String, dynamic>
                           ? (product.brand['name']?.toString() ?? '')
                           : product.brand.toString(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
                         color: Colors.grey.shade500,
                       ),
                     ),
-                  const SizedBox(height: 6),
-                  Row(
+                  const SizedBox(height: 4),
+Text(
+  'MOQ: ${product.minimumOrderQuantity}',
+  style: const TextStyle(
+    fontSize: 11,
+    color: Colors.grey,
+  ),
+),
+const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 4,
                     children: [
                       if (product.specialPrice != null &&
                           product.specialPrice != product.price) ...[
-                        Flexible(
+                        SizedBox(
                           child: PriceText(
                             amount: product.specialPrice!,
                             style: const TextStyle(
@@ -614,7 +568,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        Flexible(
+                        SizedBox(
                           child: PriceText(
                             amount: product.price,
                             style: TextStyle(
@@ -625,7 +579,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
                           ),
                         ),
                       ] else
-                        Flexible(
+                        SizedBox(
                           child: PriceText(
                             amount: product.price,
                             style: const TextStyle(
@@ -635,25 +589,15 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
                             ),
                           ),
                         ),
-                      const SizedBox(width: 4),
-                      GestureDetector(
-                        onTap: () => _addToCart(product),
-                        child: Container(
-                          width: 26,
-                          height: 26,
-                          decoration: const BoxDecoration(
-                            color: AppColors.primary,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.add,
-                            size: 16,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
                     ],
                   ),
+                  const SizedBox(height: 6),
+                  if (models.length > 1) DropdownButton<int>(
+                    isExpanded: true, isDense: true, value: product.id,
+                    items: models.values.map((v) => DropdownMenuItem<int>(value: v.id, child: Text(v.name, maxLines: 1, overflow: TextOverflow.ellipsis))).toList(),
+                    onChanged: (id) { if (id != null) setState(() => _selectedModels[parent.id] = id); },
+                  ),
+                  CatalogQuantityControl(product: product, controller: _catalogCart, explicitModel: models.length > 1),
                 ],
               ),
             ),
@@ -663,3 +607,4 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
     );
   }
 }
+

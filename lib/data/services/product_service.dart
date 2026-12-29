@@ -87,7 +87,7 @@ class ProductService {
     final queryParams = <String, String>{
       'page': '1',
       'per_page': limit.toString(),
-      'is_new': '1',
+      'new': '1',
       'sort_by': 'created_at',
       'sort_order': 'desc',
     };
@@ -218,7 +218,7 @@ class ProductService {
       queryParameters: {
         'page': page.toString(),
         'per_page': perPage.toString(),
-        'is_new': '1',
+        'new': '1',
         // API expects sort_by/sort_order
         'sort_by': 'created_at',
         'sort_order': 'desc',
@@ -265,4 +265,51 @@ class ProductService {
 
     return ProductsResponse.fromJson(response);
   }
+  /// Get individual product with variants
+Future<ProductModel> getProductDetail(int productId) async {
+  final response = await _apiClient.get(
+    '/api/v1/products/$productId',
+  );
+
+  if (response['success'] != true ||
+      response['data'] is! Map) {
+    throw ApiException(
+      message: response['message']?.toString() ??
+          'Failed to retrieve product details',
+      code: 'PRODUCT_DETAIL_FAILED',
+    );
+  }
+
+  return ProductModel.fromJson(
+    Map<String, dynamic>.from(response['data'] as Map),
+  );
+}
+
+/// Get related products
+Future<List<ProductModel>> getRelatedProducts(
+  int productId,
+) async {
+  final response = await _apiClient.get(
+    '/api/v1/products/$productId/related',
+  );
+
+  if (response['success'] != true) {
+    throw ApiException(
+      message: response['message']?.toString() ??
+          'Failed to retrieve related products',
+      code: 'RELATED_PRODUCTS_FAILED',
+    );
+  }
+
+  final data = response['data'];
+
+  if (data is! List) return [];
+
+  return data
+      .whereType<Map>()
+      .map((item) => ProductModel.fromJson(
+            Map<String, dynamic>.from(item),
+          ))
+      .toList();
+}
 }

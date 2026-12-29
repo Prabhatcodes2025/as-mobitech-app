@@ -1,193 +1,89 @@
 import 'package:cartxis_app/core/config/api_config.dart';
 import 'package:cartxis_app/core/network/api_client.dart';
 
-/// Represents a single order item (one product line inside an order).
+Map<String, dynamic> orderMap(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : {};
+String? orderText(dynamic v) => v is String || v is num ? (v.toString().trim().isEmpty ? null : v.toString().trim()) : null;
+double? orderAmount(dynamic v) => double.tryParse(v?.toString() ?? '');
+int orderInt(dynamic v) => int.tryParse(v?.toString() ?? '') ?? 0;
 class OrderItem {
-  final int id;
+  final int id, quantity;
   final String productName;
   final String? productImage;
-  final int quantity;
-  final double price;
-  final double subtotal;
-
-  const OrderItem({
-    required this.id,
-    required this.productName,
-    this.productImage,
-    required this.quantity,
-    required this.price,
-    required this.subtotal,
-  });
-
-  factory OrderItem.fromJson(Map<String, dynamic> json) {
-    final product = json['product'] as Map<String, dynamic>? ?? {};
-    final images = product['images'] as List<dynamic>?;
-    String? imageUrl;
-    if (images != null && images.isNotEmpty) {
-      imageUrl = images.first['url'] as String?;
-    } else {
-      imageUrl = product['image'] as String?;
-    }
-
-    return OrderItem(
-      id: json['id'] as int? ?? 0,
-      productName: product['name'] as String? ?? 'Product',
-      productImage: imageUrl,
-      quantity: json['quantity'] as int? ?? 1,
-      price: _toDouble(json['price']),
-      subtotal: _toDouble(json['subtotal']),
-    );
-  }
-
-  static double _toDouble(dynamic value) {
-    if (value == null) return 0.0;
-    if (value is double) return value;
-    if (value is int) return value.toDouble();
-    return double.tryParse(value.toString()) ?? 0.0;
+  final double price, subtotal;
+  final Map<String,dynamic> raw;
+  const OrderItem({required this.id, required this.productName, this.productImage, required this.quantity, required this.price, required this.subtotal, this.raw = const {}});
+  factory OrderItem.fromJson(Map<String,dynamic> j) {
+    final p = orderMap(j['product']);
+    final images = p['images'];
+    final image = images is List && images.isNotEmpty ? orderMap(images.first)['url'] : null;
+    final qty = orderInt(j['quantity']);
+    final price = orderAmount(j['price'] ?? j['unit_price']) ?? 0;
+    return OrderItem(id: orderInt(j['id']), productName: orderText(j['product_name'] ?? j['name'] ?? p['name']) ?? 'Product name unavailable', productImage: orderText(j['product_image'] ?? j['image'] ?? p['image'] ?? image), quantity: qty, price: price, subtotal: orderAmount(j['subtotal'] ?? j['row_total']) ?? price * qty, raw: j);
   }
 }
-
-/// Represents a customer order.
 class Order {
   final int id;
-  final String orderNumber;
-  final String status;
+  final String orderNumber, status, currency, createdAt;
   final double total;
-  final String currency;
-  final String createdAt;
   final List<OrderItem> items;
-
-  const Order({
-    required this.id,
-    required this.orderNumber,
-    required this.status,
-    required this.total,
-    required this.currency,
-    required this.createdAt,
-    required this.items,
-  });
-
-  factory Order.fromJson(Map<String, dynamic> json) {
-    final rawItems = json['items'] as List<dynamic>? ?? [];
-    // API returns totals as a nested object: { grand_total, currency, currency_symbol, ... }
-    final totals = json['totals'] as Map<String, dynamic>? ?? {};
-    return Order(
-      id: json['id'] as int? ?? 0,
-      orderNumber: json['order_number'] as String? ??
-          json['order_no'] as String? ??
-          '#${json['id']}',
-      status: json['status'] as String? ?? 'pending',
-      total: _toDouble(
-          totals['grand_total'] ?? json['total'] ?? json['grand_total']),
-      currency: totals['currency'] as String? ??
-          json['currency'] as String? ??
-          'USD',
-      // API uses ordered_at; fall back to created_at for other shapes
-      createdAt:
-          json['ordered_at'] as String? ?? json['created_at'] as String? ?? '',
-      items: rawItems
-          .map((e) => OrderItem.fromJson(e as Map<String, dynamic>))
-          .toList(),
-    );
+  final Map<String,dynamic> raw;
+  const Order({required this.id, required this.orderNumber, required this.status, required this.total, required this.currency, required this.createdAt, required this.items, this.raw = const {}});
+  factory Order.fromJson(Map<String,dynamic> j) {
+    final t = orderMap(j['totals']);
+    final items = j['items'];
+    return Order(id: orderInt(j['id']), orderNumber: orderText(j['order_number'] ?? j['order_no']) ?? '#${j['id']}', status: orderText(j['status']) ?? 'Unknown', total: orderAmount(t['grand_total'] ?? j['grand_total'] ?? j['total']) ?? 0, currency: orderText(t['currency'] ?? j['currency']) ?? 'INR', createdAt: orderText(j['ordered_at'] ?? j['created_at']) ?? '', items: items is List ? items.whereType<Map>().map((e) => OrderItem.fromJson(orderMap(e))).toList() : [], raw: j);
   }
-
   int get itemsCount => items.fold(0, (sum, item) => sum + item.quantity);
-
-  static double _toDouble(dynamic value) {
-    if (value == null) return 0.0;
-    if (value is double) return value;
-    if (value is int) return value.toDouble();
-    return double.tryParse(value.toString()) ?? 0.0;
+  double? amount(List<String> keys) {
+    final totals = orderMap(raw['totals']);
+    for (final key in keys) { final v = orderAmount(totals[key] ?? raw[key]); if (v != null) return v; }
+    return null;
+  }
+  Map<String,dynamic> address(String type) {
+    final direct = orderMap(raw['${type}_address']);
+    if (direct.isNotEmpty) return direct;
+    final addresses = raw['addresses'];
+    if (addresses is Map) return orderMap(addresses[type]);
+    if (addresses is List) { for (final a in addresses) { final m = orderMap(a); if ((m['type'] ?? m['address_type']) == type) return m; } }
+    return {};
   }
 }
-
-/// Paginated result returned by [OrderService.getOrders].
 class OrdersResult {
   final List<Order> orders;
   final bool hasMore;
-
   const OrdersResult({required this.orders, required this.hasMore});
 }
-
-/// Service for fetching the authenticated user's orders.
 class OrderService {
   final ApiClient _apiClient = ApiClient();
-
-  /// Fetch paginated orders for the currently logged-in user.
-  ///
-  /// [status] — optional filter: 'pending', 'processing', 'shipped',
-  ///            'delivered', 'cancelled' (null = all orders)
-  /// [page]   — page number for pagination (1-based)
-  Future<OrdersResult> getOrders({String? status, int page = 1}) async {
-    try {
-      final queryParams = <String, dynamic>{
-        'page': page.toString(),
-        if (status != null && status.isNotEmpty) 'status': status,
-      };
-
-      final response = await _apiClient.get(
-        ApiConfig.customerOrders,
-        queryParameters: queryParams.map((k, v) => MapEntry(k, v.toString())),
-      );
-
-      if (response['success'] == true) {
-        final data = response['data'];
-        List<dynamic> rawOrders;
-
-        // Handle both { data: { orders: [...] } } and { data: [...] } shapes.
-        if (data is List) {
-          rawOrders = data;
-        } else if (data is Map) {
-          rawOrders = data['orders'] as List<dynamic>? ??
-              data['data'] as List<dynamic>? ??
-              [];
-        } else {
-          rawOrders = [];
-        }
-
-        final orders = rawOrders
-            .map((e) => Order.fromJson(e as Map<String, dynamic>))
-            .toList();
-
-        // Use meta.current_page / meta.last_page when available.
-        final meta = response['meta'] as Map<String, dynamic>?;
-        bool hasMore;
-        if (meta != null) {
-          final currentPage = meta['current_page'] as int? ?? page;
-          final lastPage = meta['last_page'] as int? ?? 1;
-          hasMore = currentPage < lastPage;
-        } else {
-          // Fallback: if a full page came back assume there might be more.
-          hasMore = orders.isNotEmpty;
-        }
-
-        return OrdersResult(orders: orders, hasMore: hasMore);
-      } else {
-        throw Exception(response['message'] ?? 'Failed to fetch orders');
-      }
-    } catch (e) {
-      rethrow;
-    }
+  Future<List<int>> downloadInvoice(int id) {
+    if (id <= 0) throw Exception('Invalid order');
+    return _apiClient.downloadPdf('${ApiConfig.customerOrderDetail(id)}/invoice');
   }
-
-  /// Fetch full detail of a single order by [orderId].
+  Future<OrdersResult> getOrders({String? status, int page = 1}) async {
+    final response = await _apiClient.get(ApiConfig.customerOrders, queryParameters: {'page': page.toString(), if (status != null && status.isNotEmpty) 'status': status});
+    if (response['success'] != true) throw Exception(response['message'] ?? 'Failed to fetch orders');
+    final data = response['data'];
+    final m = orderMap(data);
+    final rows = data is List ? data : m['orders'] ?? m['data'];
+    if (rows is! List) throw Exception('Unexpected orders response');
+    final orders = rows.whereType<Map>().map((e) => Order.fromJson(orderMap(e))).toList();
+    final meta = {...m, ...orderMap(m['meta']), ...orderMap(response['meta'])};
+    final last = orderInt(meta['last_page']);
+    return OrdersResult(orders: orders, hasMore: orders.isNotEmpty && (last > 0 ? page < last : true));
+  }
+  Future<Map<String, dynamic>> trackOrder(int orderId) async {
+    if (orderId <= 0) throw Exception('Order ID unavailable');
+    final response = await _apiClient.get('${ApiConfig.customerOrderDetail(orderId)}/track');
+    if (response['success'] != true) throw Exception('Tracking unavailable');
+    return orderMap(response['data']);
+  }
   Future<Order> getOrderDetail(int orderId) async {
-    try {
-      final response = await _apiClient.get(
-        ApiConfig.customerOrderDetail(orderId),
-      );
-
-      if (response['success'] == true) {
-        final data = response['data'];
-        if (data is Map<String, dynamic>) {
-          return Order.fromJson(data);
-        }
-        throw Exception('Unexpected response structure');
-      } else {
-        throw Exception(response['message'] ?? 'Failed to fetch order details');
-      }
-    } catch (e) {
-      rethrow;
-    }
+    if (orderId <= 0) throw Exception('Order ID unavailable');
+    final response = await _apiClient.get(ApiConfig.customerOrderDetail(orderId));
+    if (response['success'] != true) throw Exception(response['message'] ?? 'Failed to fetch order details');
+    final data = orderMap(response['data']);
+    final j = data['order'] is Map ? orderMap(data['order']) : data;
+    if (j.isEmpty) throw Exception('Order details unavailable');
+    return Order.fromJson(j);
   }
 }

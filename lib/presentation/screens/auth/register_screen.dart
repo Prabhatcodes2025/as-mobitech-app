@@ -252,7 +252,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Fill in your details to start shopping with Cartxis.',
+                        'Fill in your details to start shopping with AS Mobitech.',
                         style: AppTextStyles.body1.copyWith(
                           color: _textSecondary(isDark),
                         ),
@@ -304,7 +304,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         style: fieldStyle,
                         decoration: _fieldDecoration(
                           isDark: isDark,
-                          hintText: 'example@cartxis.com',
+                          hintText: 'name@example.com',
                           prefixIcon: Icon(
                             Icons.mail_outline,
                             size: 20,

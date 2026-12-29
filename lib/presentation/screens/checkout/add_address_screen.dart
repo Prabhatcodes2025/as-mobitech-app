@@ -14,53 +14,20 @@ class AddAddressScreen extends StatefulWidget {
 
 class _AddAddressScreenState extends State<AddAddressScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _firstNameController = TextEditingController();
-  final _lastNameController = TextEditingController();
+  final _companyController = TextEditingController();
   final _address1Controller = TextEditingController();
   final _address2Controller = TextEditingController();
   final _cityController = TextEditingController();
   final _stateController = TextEditingController();
   final _zipCodeController = TextEditingController();
   final _phoneController = TextEditingController();
-  String? _selectedCountry;
+  String _selectedCountry = 'IN';
   String? _selectedLabel;
   bool _isDefault = false;
   bool _isDefaultShipping = false;
   bool _isDefaultBilling = false;
   bool _isLoading = false;
   final AddressService _addressService = AddressService();
-
-  // Address label options
-  final List<String> _addressLabels = [
-    'Home',
-    'Office',
-    'Work',
-    'Other',
-  ];
-
-  // Common countries with their codes
-  final Map<String, String> _countries = {
-    'United States': 'US',
-    'United Kingdom': 'GB',
-    'Canada': 'CA',
-    'Australia': 'AU',
-    'India': 'IN',
-    'Germany': 'DE',
-    'France': 'FR',
-    'Italy': 'IT',
-    'Spain': 'ES',
-    'Japan': 'JP',
-    'China': 'CN',
-    'Brazil': 'BR',
-    'Mexico': 'MX',
-    'Netherlands': 'NL',
-    'Sweden': 'SE',
-    'Norway': 'NO',
-    'Denmark': 'DK',
-    'Singapore': 'SG',
-    'United Arab Emirates': 'AE',
-    'Saudi Arabia': 'SA',
-  };
 
   @override
   void initState() {
@@ -71,15 +38,17 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
   void _populateFields() {
     if (widget.address != null) {
       final addr = widget.address!;
-      _firstNameController.text = addr['first_name'] ?? '';
-      _lastNameController.text = addr['last_name'] ?? '';
+      final company = (addr['company'] ?? '').toString().trim();
+      final fullName = (addr['full_name'] ?? '').toString().trim();
+      _companyController.text = company.isNotEmpty ? company : (fullName.isNotEmpty ? fullName : '${addr['first_name'] ?? ''} ${addr['last_name'] ?? ''}'.trim());
       _address1Controller.text = addr['address1'] ?? addr['address_line_1'] ?? '';
       _address2Controller.text = addr['address2'] ?? addr['address_line_2'] ?? '';
       _cityController.text = addr['city'] ?? '';
       _stateController.text = addr['state'] ?? '';
       _zipCodeController.text = addr['zip_code'] ?? addr['postal_code'] ?? '';
       _phoneController.text = addr['phone'] ?? '';
-      _selectedCountry = addr['country'];
+      final country = (addr['country'] ?? '').toString().trim();
+      _selectedCountry = country.isEmpty ? 'IN' : country;
       _selectedLabel = addr['label'];
       _isDefault = addr['is_default'] == true;
       _isDefaultShipping = addr['is_default_shipping'] == true;
@@ -89,8 +58,7 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
 
   @override
   void dispose() {
-    _firstNameController.dispose();
-    _lastNameController.dispose();
+    _companyController.dispose();
     _address1Controller.dispose();
     _address2Controller.dispose();
     _cityController.dispose();
@@ -114,8 +82,9 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
         // Update existing address
         address = await _addressService.updateAddress(
           addressId: widget.address!['id'] as int,
-          firstName: _firstNameController.text.trim(),
-          lastName: _lastNameController.text.trim(),
+          firstName: _companyController.text.trim(),
+          lastName: '',
+          company: _companyController.text.trim(),
           addressLine1: _address1Controller.text.trim(),
           zipCode: _zipCodeController.text.trim(),
           addressLine2: _address2Controller.text.trim().isEmpty ? null : _address2Controller.text.trim(),
@@ -131,8 +100,9 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
       } else {
         // Add new address
         address = await _addressService.addAddress(
-          firstName: _firstNameController.text.trim(),
-          lastName: _lastNameController.text.trim(),
+          firstName: _companyController.text.trim(),
+          lastName: '',
+          company: _companyController.text.trim(),
           addressLine1: _address1Controller.text.trim(),
           zipCode: _zipCodeController.text.trim(),
           addressLine2: _address2Controller.text.trim().isEmpty ? null : _address2Controller.text.trim(),
@@ -227,23 +197,12 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // First Name
+            // Company / Shop Name
             _buildTextField(
-              controller: _firstNameController,
-              label: 'First Name',
-              hint: 'Enter first name',
-              icon: Icons.person_outline,
-              isDark: isDark,
-              isRequired: true,
-            ),
-            const SizedBox(height: 16),
-
-            // Last Name
-            _buildTextField(
-              controller: _lastNameController,
-              label: 'Last Name',
-              hint: 'Enter last name',
-              icon: Icons.person_outline,
+              controller: _companyController,
+              label: 'Company / Shop Name',
+              hint: 'Enter company or shop name',
+              icon: Icons.business_outlined,
               isDark: isDark,
               isRequired: true,
             ),
@@ -277,6 +236,7 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
               hint: 'Enter city',
               icon: Icons.location_city_outlined,
               isDark: isDark,
+              isRequired: true,
             ),
             const SizedBox(height: 16),
 
@@ -290,14 +250,16 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
                     hint: 'State/Province',
                     icon: Icons.map_outlined,
                     isDark: isDark,
+                    isRequired: true,
                   ),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
                   child: _buildTextField(
                     controller: _zipCodeController,
-                    label: 'Zip Code',
-                    hint: 'Postal code',
+                    label: 'PIN Code',
+                    hint: 'Enter PIN code',
+                    keyboardType: TextInputType.number,
                     icon: Icons.markunread_mailbox_outlined,
                     isDark: isDark,
                     isRequired: true,
@@ -307,90 +269,15 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Country Dropdown
-            Container(
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1A2633) : Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark ? Colors.grey.shade800 : Colors.grey.shade300,
-                ),
-              ),
-              child: DropdownButtonFormField<String>(
-                value: _selectedCountry,
-                decoration: InputDecoration(
-                  labelText: 'Country',
-                  hintText: 'Select country',
-                  prefixIcon: Icon(
-                    Icons.public_outlined,
-                    color: isDark ? Colors.white70 : Colors.grey,
-                  ),
-                  border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                ),
-                dropdownColor: isDark ? const Color(0xFF1A2633) : Colors.white,
-                style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-                items: _countries.entries.map((entry) {
-                  return DropdownMenuItem<String>(
-                    value: entry.value,
-                    child: Text('${entry.key} (${entry.value})'),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  setState(() {
-                    _selectedCountry = value;
-                  });
-                },
-              ),
-            ),
-            const SizedBox(height: 16),
-
             // Phone
             _buildTextField(
               controller: _phoneController,
-              label: 'Phone',
-              hint: 'Enter phone number',
-              icon: Icons.phone_outlined,
-              isDark: isDark,
-              keyboardType: TextInputType.phone,
-            ),
-            const SizedBox(height: 16),
-
-            // Address Label Dropdown
-            Container(
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1A2633) : Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark ? Colors.grey.shade800 : Colors.grey.shade300,
-                ),
-              ),
-              child: DropdownButtonFormField<String>(
-                value: _selectedLabel,
-                decoration: InputDecoration(
-                  labelText: 'Address Label',
-                  hintText: 'Select label (Home, Office, etc.)',
-                  prefixIcon: Icon(
-                    Icons.label_outline,
-                    color: isDark ? Colors.white70 : Colors.grey,
-                  ),
-                  border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                ),
-                dropdownColor: isDark ? const Color(0xFF1A2633) : Colors.white,
-                style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-                items: _addressLabels.map((label) {
-                  return DropdownMenuItem<String>(
-                    value: label,
-                    child: Text(label),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  setState(() {
-                    _selectedLabel = value;
-                  });
-                },
-              ),
+  label: 'Phone',
+  hint: 'Enter phone number',
+  icon: Icons.phone_outlined,
+  isDark: isDark,
+  keyboardType: TextInputType.phone,
+  isRequired: true,
             ),
             const SizedBox(height: 16),
 
@@ -565,11 +452,25 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
         ),
       ),
       validator: (value) {
-        if (isRequired && (value == null || value.trim().isEmpty)) {
-          return '$label is required';
-        }
-        return null;
-      },
+  final text = (value ?? '').trim();
+
+  if (isRequired && text.isEmpty) {
+    return '$label is required';
+  }
+
+  if (label == 'PIN Code' &&
+      !RegExp(r'^[1-9][0-9]{5}$').hasMatch(text)) {
+    return 'Enter a valid 6-digit PIN code';
+  }
+
+  if (label == 'Phone' &&
+      !RegExp(r'^(?:\+91)?[6-9][0-9]{9}$')
+          .hasMatch(text.replaceAll(' ', ''))) {
+    return 'Enter a valid mobile number';
+  }
+
+  return null;
+},
     );
   }
 }

@@ -99,7 +99,7 @@ class CartService {
       
       if (response['success'] == true && response['data'] != null) {
         final count = response['data']['count'] ?? 0;
-        return count;
+        return int.tryParse(count.toString()) ?? 0;
       }
       return 0;
     } catch (e) {

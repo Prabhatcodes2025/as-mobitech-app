@@ -70,25 +70,25 @@ class HelpSupportScreen extends StatelessWidget {
                     
                     _buildFAQItem(
                       'How do I track my order?',
-                      'You can track your order by going to Profile > My Orders and selecting the order you want to track. Click on "Track Order" to see the current status and location.',
+                      'You can track your order by going to Profile > My Orders and selecting the order you want to track. Open the order details to view its available status information.',
                       isDark,
                     ),
                     
                     _buildFAQItem(
                       'What payment methods do you accept?',
-                      'We accept Credit/Debit Cards (Visa, Mastercard, American Express), PayPal, Apple Pay, Google Pay, and Bank Transfer.',
+                      'Available payment methods are displayed during checkout.',
                       isDark,
                     ),
                     
                     _buildFAQItem(
                       'How long does shipping take?',
-                      'Standard shipping takes 3-5 business days, Express shipping takes 1-2 business days, and Same Day delivery is available for select locations.',
+                      'Delivery timelines depend on your location and order. Contact our support team for assistance.',
                       isDark,
                     ),
                     
                     _buildFAQItem(
                       'What is your return policy?',
-                      'We offer a 30-day return policy. Items must be unused and in original packaging. Contact support to initiate a return.',
+                      'Please contact our support team for the applicable return and refund policy.',
                       isDark,
                     ),
                     
@@ -107,7 +107,7 @@ class HelpSupportScreen extends StatelessWidget {
                     _buildContactCard(
                       icon: Icons.email_outlined,
                       title: 'Email',
-                      content: 'support@cartxis.com',
+                      content: 'asmobileaccessories.support@gmail.com',
                       isDark: isDark,
                     ),
 
@@ -116,46 +116,20 @@ class HelpSupportScreen extends StatelessWidget {
                     _buildContactCard(
                       icon: Icons.phone_outlined,
                       title: 'Phone',
-                      content: '+1 (800) 123-4567',
+                      content: '+91 9030630760',
                       isDark: isDark,
                     ),
 
                     const SizedBox(height: 12),
 
                     _buildContactCard(
-                      icon: Icons.access_time_outlined,
-                      title: 'Business Hours',
-                      content: 'Mon-Fri: 9:00 AM - 6:00 PM EST',
+                      icon: Icons.location_on_outlined,
+                      title: 'Business Address',
+                      content: '10-13-123, Girmajipet, Warangal',
                       isDark: isDark,
                     ),
 
                     const SizedBox(height: 32),
-
-                    // Live Chat Button
-                    Center(
-                      child: ElevatedButton.icon(
-                        onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Live chat coming soon'),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.chat_bubble_outline),
-                        label: const Text('Start Live Chat'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 32,
-                            vertical: 16,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                    ),
 
                     const SizedBox(height: 24),
                   ],

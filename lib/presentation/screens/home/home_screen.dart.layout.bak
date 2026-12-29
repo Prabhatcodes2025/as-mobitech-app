@@ -1,0 +1,818 @@
+﻿import 'dart:async';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../../../data/services/app_settings_service.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../utils/catalog_cart_controller.dart';
+import '../../widgets/catalog_quantity_control.dart';
+
+import '../../widgets/home_footer.dart';
+import '../profile/profile_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:cartxis_app/core/constants/app_colors.dart';
+import 'package:cartxis_app/data/services/product_service.dart';
+import 'package:cartxis_app/data/services/category_service.dart';
+
+import 'package:cartxis_app/data/services/wishlist_service.dart';
+import 'package:cartxis_app/data/services/banner_service.dart';
+import 'package:cartxis_app/data/models/product_model.dart';
+import 'package:cartxis_app/data/models/category_model.dart';
+import 'package:cartxis_app/data/models/banner_model.dart';
+import 'package:cartxis_app/presentation/utils/cart_feedback.dart';
+import 'package:cartxis_app/presentation/screens/products/product_detail_screen.dart';
+import '../../widgets/price_text.dart';
+import 'package:cartxis_app/presentation/screens/categories/category_products_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  final VoidCallback? onCartChanged;
+
+  const HomeScreen({super.key, this.onCartChanged});
+
+  @override
+  HomeScreenState createState() => HomeScreenState();
+}
+
+class HomeScreenState extends State<HomeScreen> {
+  final ScrollController _homeScroll = ScrollController();
+  final GlobalKey _productsSectionKey = GlobalKey();
+  final _productService = ProductService();
+  final _categoryService = CategoryService();
+  final _wishlistService = WishlistService();
+  final _bannerService = BannerService();
+  final _catalogCart = CatalogCartController();
+  final _pages = PageController();
+  Map<String, dynamic> _settings = {};
+  String _setting(String key, String fallback) {
+    final value = _settings[key]?.toString().trim() ?? '';
+    return value.isEmpty ? fallback : value;
+  }
+  Future<void> _loadSettings() async {
+    final settings = await AppSettingsService().fetchSettings();
+    if (mounted && settings != null) setState(() => _settings = settings);
+  }
+  Timer? _timer;
+  int _slide = 0, _page = 0, _generation = 0;
+  bool _cartMutationPending = false;
+  bool _loading = true, _more = true, _loadingMore = false;
+  bool _isLoadingBanners = true, _isLoadingCategories = true;
+  bool _bannerError = false, _categoryError = false, _productError = false;
+  List<BannerModel> _homeBanners = [];
+  List<CategoryModel> _categories = [];
+  List<ProductModel> _products = [];
+
+  Future<void> refreshCart() => _syncCart();
+  Future<void> _syncCart() => _catalogCart.refresh();
+  void _handleCatalogCartChanged() {
+    if (!mounted) return;
+    if (_catalogCart.busy) {
+      if (_products.any((p) => _catalogCart.isProductBusy(p.id))) {
+        _cartMutationPending = true;
+      }
+    } else if (_cartMutationPending) {
+      _cartMutationPending = false;
+      widget.onCartChanged?.call();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _catalogCart.addListener(_handleCatalogCartChanged);
+    _syncCart();
+    _loadSettings();
+    _loadBanners();
+    _loadCategories();
+    _loadProducts(reset: true);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _homeScroll.dispose();
+    _pages.dispose();
+    _catalogCart.removeListener(_handleCatalogCartChanged);
+    _catalogCart.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshHome() async {
+    await Future.wait([
+      _syncCart(),
+      _loadSettings(),
+      _loadBanners(),
+      _loadCategories(),
+      _loadProducts(reset: true)
+    ]);
+  }
+
+  Future<void> _loadBanners() async {
+    _timer?.cancel();
+    setState(() {
+      _isLoadingBanners = true;
+      _bannerError = false;
+    });
+    try {
+      final data = await _bannerService.getHomeHeroBanners(limit: 10);
+      if (!mounted) return;
+      setState(() {
+        _homeBanners = data;
+        _slide = 0;
+        _isLoadingBanners = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pages.hasClients) _pages.jumpToPage(0);
+      });
+      _startTimer();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoadingBanners = false;
+          _bannerError = true;
+        });
+      }
+    }
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    if (_homeBanners.length < 2) return;
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted &&
+          TickerMode.of(context) &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _moveSlide(1);
+      }
+    });
+  }
+
+  void _moveSlide(int delta) {
+    if (!_pages.hasClients || _homeBanners.length < 2) return;
+    final next = (_slide + delta + _homeBanners.length) % _homeBanners.length;
+    _pages.animateToPage(next,
+        duration: const Duration(milliseconds: 350), curve: Curves.easeInOut);
+  }
+
+  Future<void> _loadCategories() async {
+    setState(() {
+      _isLoadingCategories = true;
+      _categoryError = false;
+    });
+    try {
+      final data = await _categoryService.getParentCategories();
+      if (mounted) {
+        setState(() {
+          _categories = data.take(30).toList();
+          _isLoadingCategories = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoadingCategories = false;
+          _categoryError = true;
+        });
+      }
+    }
+  }
+
+  Future<void> _loadProducts({bool reset = false}) async {
+    if (!reset && (_loadingMore || _loading || !_more)) return;
+    if (reset) _generation++;
+    final generation = _generation;
+    final next = reset ? 1 : _page + 1;
+    setState(() {
+      _loading = reset;
+      _loadingMore = !reset;
+      _productError = false;
+    });
+    try {
+      final result = await _productService.getProducts(page: next, perPage: 20);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        final items = <int, ProductModel>{
+          if (!reset)
+            for (final p in _products) p.id: p,
+          for (final p in result.data) p.id: p
+        };
+        _products = items.values.toList();
+        _page = next;
+        _more = result.data.isNotEmpty && next < result.meta.lastPage;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+        _productError = true;
+      });
+    }
+  }
+
+  Future<void> _openProductDetail(ProductModel product) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProductDetailScreen(
+          product: product.toJson(),
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+    await _syncCart();
+    if (mounted) widget.onCartChanged?.call();
+  }
+
+  Widget _buildQuantityControl(ProductModel? product) {
+    if (product == null) return const SizedBox.shrink();
+
+    return CatalogQuantityControl(
+      product: product,
+      controller: _catalogCart,
+    );
+  }
+
+  Future<void> _toggleWishlist(ProductModel product) async {
+    try {
+      await _wishlistService.addToWishlist(product.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${product.name} added to wishlist'),
+            backgroundColor: AppColors.primary,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        String errorMessage;
+        final errorString = e.toString().toLowerCase();
+
+        if (errorString.contains('already') &&
+            errorString.contains('wishlist')) {
+          errorMessage = '${product.name} is already in your wishlist';
+        } else if (errorString.contains('network') ||
+            errorString.contains('connection')) {
+          errorMessage = 'Network error. Please check your connection';
+        } else if (errorString.contains('unauthorized') ||
+            errorString.contains('401')) {
+          errorMessage = 'Please login to add items to wishlist';
+        } else {
+          errorMessage = 'Unable to add to wishlist. Please try again';
+        }
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMessage),
+            backgroundColor: Colors.orange.shade700,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final whatsapp = _setting('business_whatsapp', '').replaceAll(RegExp(r'[^0-9]'), '');
+    final chatEnabled = whatsapp.length >= 8 && whatsapp.length <= 15;
+    return Scaffold(
+      floatingActionButton: chatEnabled ? FloatingActionButton(backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.white, tooltip: 'WhatsApp support', shape: const CircleBorder(),
+child: const FaIcon(
+  FontAwesomeIcons.whatsapp,
+  size: 34,
+), onPressed: () async {
+        final start = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: Text(_setting('site_name', 'AS Mobitech')), content: Text(_setting('business_whatsapp_greeting', 'How can we help you?')), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')), ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Start Chat'))]));
+        if (start != true || !mounted) return;
+        try { if (await launchUrl(Uri.https('wa.me', '/$whatsapp'), mode: LaunchMode.externalApplication)) return; } catch (_) {}
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to open WhatsApp')));
+      }) : null,
+      backgroundColor:
+          isDark ? AppColors.backgroundDark : Colors.white,
+      body: Column(
+        children: [
+          // Header with Search and Notification
+          SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                
+  Container(
+  width: double.infinity,
+  color: const Color(0xFFFF0000),
+  padding: const EdgeInsets.symmetric(
+    horizontal: 10,
+    vertical: 11,
+  ),
+  child: Text(
+    'COD ORDER TOKEN PAYMENT REQUIRED &\n'
+    'Prepaid Order Delivery FREE \u2726 Credit Cards Accepted\n'
+    'No Any Extra Charge',
+    textAlign: TextAlign.center,
+    style: GoogleFonts.breeSerif(
+      color: Colors.white,
+      fontSize: 13.5,
+      fontWeight: FontWeight.w400,
+      height: 1.45,
+    ),
+  ),
+),
+                
+LayoutBuilder(
+  builder: (context, constraints) {
+    final s = constraints.maxWidth / 691.0;
+
+    return Container(
+      width: double.infinity,
+      height: 180 * s,
+      color: Colors.white,
+      child: Stack(
+        children: [
+          Positioned(
+            left: 30 * s,
+            top: 23 * s,
+            width: 97 * s,
+            height: 97 * s,
+            child: _setting('site_logo', '').isNotEmpty
+                ? Image.network(
+                    _setting('site_logo', ''),
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) =>
+                        Image.asset('assets/logo.png'),
+                  )
+                : Image.asset(
+                    'assets/logo.png',
+                    fit: BoxFit.contain,
+                  ),
+          ),
+          Positioned(
+            left: 156 * s,
+            right: 20 * s,
+            top: 33 * s,
+            child: Text(
+              _setting('site_name', 'AS MOBITECH').toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.breeSerif(
+                color: const Color(0xFF061A38),
+                fontSize: 32 * s,
+                height: 1.15,
+              ),
+            ),
+          ),
+          Positioned(
+            left: 156 * s,
+            right: 20 * s,
+            top: 78 * s,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                _setting(
+                  'site_tagline',
+                  'Mobile Accessories Wholesale B2B Store',
+                ),
+                style: GoogleFonts.breeSerif(
+                  color: const Color(0xFF061A38),
+                  fontSize: 28 * s,
+                  height: 1.2,
+                ),
+              ),
+            ),
+          ),
+          if (chatEnabled)
+            Positioned(
+              left: 76 * s,
+              top: 126 * s,
+              width: 36 * s,
+              height: 36 * s,
+              child: GestureDetector(
+                onTap: () async {
+                  await launchUrl(
+                    Uri.https('wa.me', '/$whatsapp'),
+                    mode: LaunchMode.externalApplication,
+                  );
+                },
+                child: Container(
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF25D366),
+                    shape: BoxShape.circle,
+                  ),
+                  child: FaIcon(
+  FontAwesomeIcons.whatsapp,
+  color: Colors.white,
+  size: 25 * s,
+),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  },
+),
+                _buildHeader(isDark),
+              ],
+            ),
+          ),
+
+
+          // Main Content
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _refreshHome,
+              child: SingleChildScrollView(
+                controller: _homeScroll,
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 2),
+
+                    // Banner Slider
+                    _buildBannerSlider(),
+
+                    const SizedBox(height: 8),
+
+                    _buildCategories(isDark),
+                    KeyedSubtree(
+                      key: _productsSectionKey,
+                      child: _buildProducts(isDark),
+                    ),
+                    const SizedBox(height: 24),
+                    HomeFooter(
+                      settings: _settings,
+                      onHome: () {
+                        if (_homeScroll.hasClients) {
+                          _homeScroll.animateTo(
+                            0,
+                            duration: const Duration(milliseconds: 450),
+                            curve: Curves.easeInOut,
+                          );
+                        }
+                      },
+                      onProducts: () {
+                        final target = _productsSectionKey.currentContext;
+                        if (target != null) {
+                          Scrollable.ensureVisible(
+                            target,
+                            duration: const Duration(milliseconds: 450),
+                            curve: Curves.easeInOut,
+                          );
+                        }
+                      },
+                      onAccount: () async {
+                        if (!await CartFeedback.ensureLoggedIn(context)) {
+                          return;
+                        }
+                        if (!mounted) return;
+
+                        await Navigator.of(this.context, rootNavigator: true)
+                            .push(
+                          MaterialPageRoute(
+                            builder: (_) => const ProfileScreen(),
+                          ),
+                        );
+                      },
+                      onOrders: () async {
+                        if (!await CartFeedback.ensureLoggedIn(context)) {
+                          return;
+                        }
+                        if (!mounted) return;
+
+                        await Navigator.of(this.context, rootNavigator: true)
+                            .pushNamed('/order-list');
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader(bool isDark) {
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      final s = constraints.maxWidth / 691.0;
+
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          31 * s,
+          13 * s,
+          31 * s,
+          24 * s,
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14 * s),
+          onTap: () async {
+            await Navigator.of(
+              context,
+              rootNavigator: true,
+            ).pushNamed('/search');
+
+            if (!mounted) return;
+            await _syncCart();
+            if (mounted) widget.onCartChanged?.call();
+          },
+          child: Container(
+            height: 76 * s,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14 * s),
+              border: Border.all(
+                color: const Color(0xFFEAEAEA),
+                width: 2 * s,
+              ),
+            ),
+            child: Row(
+              children: [
+                SizedBox(width: 8 * s),
+                Icon(
+                  Icons.search,
+                  size: 34 * s,
+                  color: Colors.grey.shade600,
+                ),
+                SizedBox(width: 10 * s),
+                Expanded(
+                  child: Text(
+                    'Search ASMobitech.in',
+                    style: TextStyle(
+                      fontSize: 28 * s,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+  Widget _retry(String message, VoidCallback retry) =>
+      Center(child: TextButton(onPressed: retry, child: Text(message)));
+  Widget _image(String? raw, {BoxFit fit = BoxFit.contain}) {
+    final value = raw?.trim() ?? '';
+    final uri = Uri.tryParse(value);
+    final url = value.isEmpty
+        ? ''
+        : (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')
+            ? value
+            : Uri.parse('https://asmobitech.in/').resolve(value).toString());
+    const fallback = Center(
+        child: Icon(Icons.image_not_supported_outlined, color: Colors.grey));
+    return url.isEmpty
+        ? fallback
+        : Image.network(url,
+            fit: fit,
+            width: double.infinity,
+            errorBuilder: (_, __, ___) => fallback);
+  }
+
+  Widget _buildBannerSlider() {
+    if (_isLoadingBanners) {
+      return const SizedBox(
+          height: 180, child: Center(child: CircularProgressIndicator()));
+    }
+    if (_bannerError) {
+      return _retry('Could not load banners. Retry', _loadBanners);
+    }
+    if (_homeBanners.isEmpty) return const SizedBox.shrink();
+    return Column(children: [
+      AspectRatio(
+          aspectRatio: 2.05,
+          child: Stack(alignment: Alignment.center, children: [
+            PageView.builder(
+                controller: _pages,
+                itemCount: _homeBanners.length,
+                onPageChanged: (index) => setState(() => _slide = index),
+                itemBuilder: (_, index) =>
+                    _image(_homeBanners[index].imageUrl, fit: BoxFit.cover)),
+            if (_homeBanners.length > 1) ...[
+              Positioned(left: 4, child: _arrow(Icons.chevron_left, -1)),
+              Positioned(right: 4, child: _arrow(Icons.chevron_right, 1)),
+            ],
+          ])),
+      if (_homeBanners.length > 1)
+        Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                    _homeBanners.length,
+                    (i) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        margin: const EdgeInsets.symmetric(horizontal: 3),
+                        width: i == _slide ? 18 : 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                            color: i == _slide
+                                ? const Color(0xFFD4A017)
+                                : Colors.grey.shade400,
+                            borderRadius: BorderRadius.circular(8))))))
+    ]);
+  }
+
+  Widget _arrow(IconData icon, int delta) => Material(
+      color: Colors.black54,
+      shape: const CircleBorder(),
+      child: IconButton(
+          tooltip: delta < 0 ? 'Previous banner' : 'Next banner',
+          onPressed: () {
+            _moveSlide(delta);
+            _startTimer();
+          },
+          icon: Icon(icon, color: Colors.white)));
+  Widget _heading(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
+      child: Text(text,
+          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)));
+  Widget _buildCategories(bool isDark) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _heading('Categories'),
+        if (_isLoadingCategories)
+          const Center(child: CircularProgressIndicator())
+        else if (_categoryError)
+          _retry('Could not load categories. Retry', _loadCategories)
+        else if (_categories.isEmpty)
+          const Center(child: Text('No categories available'))
+        else
+          GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: _categories.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 10,
+                  mainAxisExtent: 125),
+              itemBuilder: (_, i) {
+                final c = _categories[i];
+                return InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () async {
+                      await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => CategoryProductsScreen(
+                                  categoryId: c.id, categoryName: c.name)));
+                      if (!mounted) return;
+                      await _syncCart();
+                      if (mounted) widget.onCartChanged?.call();
+                    },
+                    child: Column(children: [
+                      Expanded(
+                          child: Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFF1A2633)
+                                      : Colors.white,
+                                  borderRadius: BorderRadius.circular(12)),
+                              child: _image(c.image))),
+                      const SizedBox(height: 5),
+                      SizedBox(
+                          height: 36,
+                          child: Text(c.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w600)))
+                    ]));
+              }),
+      ]);
+  Widget _buildProducts(bool isDark) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _heading('All Products'),
+        if (_loading)
+          const Center(child: CircularProgressIndicator())
+        else if (_products.isEmpty && !_productError)
+          const Center(child: Text('No products available'))
+        else
+          GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: _products.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  mainAxisExtent: 310),
+              itemBuilder: (_, i) => _productCard(_products[i], isDark)),
+        if (_productError)
+          _retry('Could not load products. Retry',
+              () => _loadProducts(reset: _page == 0))
+        else if (_loadingMore)
+          const Center(
+              child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: CircularProgressIndicator()))
+        else if (!_loading && _more)
+          Center(
+              child: OutlinedButton(
+                  onPressed: () => _loadProducts(),
+                  child: const Text('Load more products'))),
+      ]);
+  Widget _productCard(ProductModel p, bool isDark) {
+    String image = '';
+
+    if (p.images.isNotEmpty) {
+      final dynamic first = p.images.first;
+
+      if (first is String) {
+        image = first;
+      } else if (first is Map) {
+        image =
+            (first['url'] ?? first['path'] ?? first['image'] ?? '').toString();
+      }
+    }
+
+    return Material(
+        color: isDark ? const Color(0xFF1A2633) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(
+              child: InkWell(
+                  onTap: () => _openProductDetail(p),
+                  child: Stack(fit: StackFit.expand, children: [
+                    Padding(
+                        padding: const EdgeInsets.all(8), child: _image(image)),
+                    if (p.discountPercentage > 0)
+                      Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                              padding: const EdgeInsets.all(5),
+                              color: Colors.red.shade700,
+                              child: Text(
+                                  '${p.discountPercentage.toInt()}% OFF',
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold)))),
+                    Positioned(
+                        top: 2,
+                        right: 2,
+                        child: Material(
+                            color: Colors.white,
+                            shape: const CircleBorder(),
+                            child: IconButton(
+                                tooltip: 'Add to wishlist',
+                                onPressed: () => _toggleWishlist(p),
+                                icon: const Icon(Icons.favorite_border,
+                                    color: Color(0xFF061A38), size: 20)))),
+                  ]))),
+          Padding(
+              padding: const EdgeInsets.all(9),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    InkWell(
+                        onTap: () => _openProductDetail(p),
+                        child: SizedBox(
+                            height: 36,
+                            child: Text(p.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600)))),
+                    Text('MOQ: ${p.minimumOrderQuantity}',
+                        style: const TextStyle(fontSize: 11)),
+                    const SizedBox(height: 4),
+                    if (p.finalPrice < p.price)
+                      StyledPriceText(
+                          amount: p.price,
+                          fontSize: 11,
+                          color: Colors.grey,
+                          decoration: TextDecoration.lineThrough),
+                    StyledPriceText(
+                        amount: p.finalPrice,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: isDark
+                            ? AppColors.primaryLight
+                            : AppColors.primary),
+                    const SizedBox(height: 6),
+                    _buildQuantityControl(p),
+                  ])),
+        ]));
+  }
+}
+

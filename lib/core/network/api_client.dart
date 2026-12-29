@@ -63,6 +63,20 @@ class ApiClient {
     }
   }
 
+  Future<List<int>> downloadPdf(String endpoint) async {
+    final request = http.Request('GET', Uri.parse(ApiConfig.getFullUrl(endpoint)))
+      ..followRedirects = false
+      ..headers.addAll(await _buildHeaders({'Accept': 'application/pdf'}));
+    final response = await _client.send(request).timeout(ApiConfig.receiveTimeout);
+    if (response.statusCode != 200 || !(response.headers['content-type'] ?? '').contains('application/pdf')) {
+      await response.stream.drain<void>();
+      throw Exception('Invoice unavailable');
+    }
+    final bytes = await response.stream.toBytes().timeout(ApiConfig.receiveTimeout);
+    if (bytes.length < 5 || String.fromCharCodes(bytes.take(5)) != '%PDF-') throw Exception('Invalid invoice');
+    return bytes;
+  }
+
   /// POST Request
   Future<Map<String, dynamic>> post(
     String endpoint, {

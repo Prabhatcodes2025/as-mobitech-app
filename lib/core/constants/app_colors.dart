@@ -5,9 +5,9 @@ class AppColors {
   AppColors._();
 
   // Primary Colors
-  static const Color primary = Color(0xFF137FEC);
-  static const Color primaryDark = Color(0xFF0C62B8);
-  static const Color primaryLight = Color(0xFF3B9BFF);
+  static const Color primary = Color(0xFF061A38);
+  static const Color primaryDark = Color(0xFF041126);
+  static const Color primaryLight = Color(0xFF72B5FF);
 
   // Background Colors
   static const Color backgroundLight = Color(0xFFF6F7F8);
@@ -34,7 +34,7 @@ class AppColors {
   static const Color info = Color(0xFF2196F3);
 
   // Rating Colors
-  static const Color starColor = Color(0xFFFFC107);
+  static const Color starColor = Color(0xFFD4A017);
 
   // Gradient Colors (for splash screen)
   static const List<Color> primaryGradient = [

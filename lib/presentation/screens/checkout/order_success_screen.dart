@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cartxis_app/core/constants/app_colors.dart';
 import 'package:cartxis_app/presentation/widgets/price_text.dart';
 import 'package:cartxis_app/routes/app_router.dart';
+import '../order/order_list_screen.dart';
 
 class OrderSuccessScreen extends StatefulWidget {
   final String orderNumber;
@@ -242,7 +243,7 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen>
             ),
           ),
           _buildDetailRowWithWidget(
-            'Amount Paid',
+            'Order Total',
             StyledPriceText(
               amount: widget.totalAmount,
               fontSize: 14,
@@ -324,17 +325,7 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen>
             height: 56,
             child: ElevatedButton(
               onPressed: () {
-                // Navigate to order details
-                Navigator.pushNamed(
-                  context,
-                  '/order-detail',
-                  arguments: {
-                    'orderNumber': widget.orderNumber,
-                    'orderDate': 'Placed on ${DateTime.now().toString().substring(0, 10)} at ${TimeOfDay.now().format(context)}',
-                    'orderStatus': 'Processing',
-                    'totalAmount': widget.totalAmount,
-                  },
-                );
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const OrderListScreen()));
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
@@ -346,7 +337,7 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen>
                 ),
               ),
               child: const Text(
-                'View Order Details',
+                'View My Orders',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,

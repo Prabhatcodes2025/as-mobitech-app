@@ -68,7 +68,7 @@ class _CartxisAppState extends State<CartxisApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Cartxis',
+      title: 'AS Mobitech',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),
       darkTheme: AppTheme.darkTheme(),

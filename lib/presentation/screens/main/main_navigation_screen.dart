@@ -1,3 +1,6 @@
+import 'package:cartxis_app/presentation/utils/cart_feedback.dart';
+import 'package:cartxis_app/presentation/utils/cart_update_notifier.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:cartxis_app/core/constants/app_colors.dart';
 import 'package:cartxis_app/presentation/screens/home/home_screen.dart';
@@ -19,6 +22,64 @@ class MainNavigationScreen extends StatefulWidget {
 }
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> with WidgetsBindingObserver {
+  final _homeNavigatorKey = GlobalKey<NavigatorState>();
+  final _homeScreenKey = GlobalKey<HomeScreenState>();
+  final _categoryNavigatorKey = GlobalKey<NavigatorState>();
+  bool _handlingBack = false;
+
+  Future<void> _handleSystemBack() async {
+    if (!mounted || _handlingBack) return;
+
+    _handlingBack = true;
+
+    try {
+      final navigator = _selectedIndex == 0
+          ? _homeNavigatorKey.currentState
+          : _selectedIndex == 1
+              ? _categoryNavigatorKey.currentState
+              : null;
+
+      if (navigator != null && await navigator.maybePop()) {
+        return;
+      }
+
+      if (!mounted) return;
+
+      if (_selectedIndex != 0) {
+        _onTabTapped(0);
+        return;
+      }
+
+      final exit = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Exit AS Mobitech?'),
+          content: const Text(
+            'Are you sure you want to exit the app?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, true),
+              child: const Text('Exit'),
+            ),
+          ],
+        ),
+      );
+
+      if (exit == true && mounted) {
+        await SystemNavigator.pop();
+      }
+    } finally {
+      _handlingBack = false;
+    }
+  }
+
   int _selectedIndex = 0;
   int _cartCount = 0;
   final CartService _cartService = CartService();
@@ -28,6 +89,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
   @override
   void initState() {
     super.initState();
+    CartUpdateNotifier.revision.addListener(_loadCartCount);
     WidgetsBinding.instance.addObserver(this);
     _loadCartCount();
   }
@@ -35,12 +97,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    CartUpdateNotifier.revision.removeListener(_loadCartCount);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _homeScreenKey.currentState?.refreshCart();
       // Reload cart count and refresh cart when app resumes
       _loadCartCount();
       _refreshCart();
@@ -59,6 +123,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
       _selectedIndex = index;
     });
     
+    if (index == 0) {
+      _homeScreenKey.currentState?.refreshCart();
+      _loadCartCount();
+    }
+
     // Reload cart when cart tab is selected
     if (index == 2) {
       _refreshCart();
@@ -89,12 +158,19 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) {
+          _handleSystemBack();
+        }
+      },
+      child: Scaffold(
       body: IndexedStack(
         index: _selectedIndex,
         children: [
           Navigator(
-            key: const ValueKey('home_navigator'),
+            key: _homeNavigatorKey,
             initialRoute: '/',
             onGenerateRoute: (settings) {
               if (settings.name == '/new-arrivals') {
@@ -120,11 +196,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
               }
               // Default route for Home (/ or null)
               return MaterialPageRoute(
-                builder: (context) => HomeScreen(onCartChanged: _loadCartCount),
+                builder: (context) => HomeScreen(key: _homeScreenKey, onCartChanged: _loadCartCount),
               );
             },
           ),
           Navigator(
+            key: _categoryNavigatorKey,
             onGenerateRoute: (settings) {
               if (settings.name == '/category-products') {
                 final args = settings.arguments as Map<String, dynamic>?;
@@ -143,17 +220,41 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
           CartScreen(
             key: ValueKey('cart_$_cartRefreshKey'),
             onCartChanged: _loadCartCount,
-            onContinueShopping: () {
-              setState(() {
-                _selectedIndex = 0;
-              });
-            },
+            onContinueShopping: () => _onTabTapped(0),
           ),
           WishlistScreen(key: ValueKey('wishlist_$_wishlistRefreshKey')),
           const ProfileScreen(),
         ],
       ),
       bottomNavigationBar: _buildBottomNavBar(isDark),
+      ),
+    );
+  }
+
+  Widget _buildOrdersNavItem(bool isDark) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () async {
+        if (!await CartFeedback.ensureLoggedIn(context)) return;
+        if (!mounted) return;
+        await Navigator.of(context, rootNavigator: true)
+            .pushNamed('/order-list');
+      },
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.receipt_long_outlined,
+              size: 24,
+              color: Colors.grey.shade600),
+          const SizedBox(height: 4),
+          Text('Orders',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: Colors.grey.shade600,
+              )),
+        ],
+      ),
     );
   }
 
@@ -166,7 +267,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
             color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
           ),
         ),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.zero,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.02),
@@ -177,15 +278,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
       ),
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 10),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               _buildNavItem(Icons.home, 'Home', 0, isDark),
-              _buildNavItem(Icons.category_outlined, 'Categories', 1, isDark),
+              _buildOrdersNavItem(isDark),
               _buildNavItemWithBadge(Icons.shopping_cart_outlined, 'Cart', 2, isDark, _cartCount > 0 ? '$_cartCount' : null),
-              _buildNavItem(Icons.favorite_outline, 'Wishlist', 3, isDark),
-              _buildNavItem(Icons.person_outline, 'Profile', 4, isDark),
+              
+              _buildNavItem(Icons.person_outline, 'Account', 4, isDark),
             ],
           ),
         ),

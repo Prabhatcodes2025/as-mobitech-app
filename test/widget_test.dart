@@ -1,4 +1,4 @@
-// This is a basic Flutter widget test.
+﻿// This is a basic Flutter widget test.
 //
 // To perform an interaction with a widget in your test, use the WidgetTester
 // utility in the flutter_test package. For example, you can send tap and scroll
@@ -14,7 +14,7 @@ import 'package:cartxis_app/app.dart';
 void main() {
   testWidgets('App builds', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({'isLoggedIn': false});
-    await tester.pumpWidget(const VortexApp());
+    await tester.pumpWidget(const CartxisApp());
 
     // Allow SplashScreen's delayed navigation to run.
     await tester.pump(const Duration(seconds: 4));
@@ -23,3 +23,4 @@ void main() {
     expect(find.byType(MaterialApp), findsOneWidget);
   });
 }
+

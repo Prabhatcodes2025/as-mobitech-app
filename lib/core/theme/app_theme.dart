@@ -20,11 +20,11 @@ class AppTheme {
       // Color Scheme
       colorScheme: const ColorScheme.light(
         primary: AppColors.primary,
-        secondary: AppColors.primaryDark,
+        secondary: Color(0xFFD4A017),
         surface: AppColors.surfaceLight,
         error: AppColors.error,
         onPrimary: AppColors.textInverse,
-        onSecondary: AppColors.textInverse,
+        onSecondary: Color(0xFF061A38),
         onSurface: AppColors.textPrimary,
         onError: AppColors.textInverse,
       ),
@@ -172,18 +172,18 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      primaryColor: AppColors.primary,
+      primaryColor: AppColors.primaryLight,
       scaffoldBackgroundColor: AppColors.backgroundDark,
       fontFamily: AppTextStyles.fontFamily,
       
       // Color Scheme
       colorScheme: const ColorScheme.dark(
-        primary: AppColors.primary,
-        secondary: AppColors.primaryDark,
+        primary: AppColors.primaryLight,
+        secondary: Color(0xFFD4A017),
         surface: AppColors.surfaceDark,
         error: AppColors.error,
-        onPrimary: AppColors.textInverse,
-        onSecondary: AppColors.textInverse,
+        onPrimary: AppColors.primaryDark,
+        onSecondary: Color(0xFF061A38),
         onSurface: AppColors.darkText,
         onError: AppColors.textInverse,
       ),
@@ -219,8 +219,8 @@ class AppTheme {
       // Elevated Button Theme
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: AppColors.textInverse,
+          backgroundColor: AppColors.primaryLight,
+          foregroundColor: AppColors.primaryDark,
           minimumSize: const Size.fromHeight(AppSizes.buttonHeight),
           padding: const EdgeInsets.symmetric(horizontal: AppSizes.lg),
           shape: RoundedRectangleBorder(
@@ -234,7 +234,7 @@ class AppTheme {
       // Outlined Button Theme
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.primary,
+          foregroundColor: AppColors.primaryLight,
           minimumSize: const Size.fromHeight(AppSizes.buttonHeight),
           padding: const EdgeInsets.symmetric(horizontal: AppSizes.lg),
           side: const BorderSide(color: AppColors.borderDark, width: 1.5),
@@ -248,7 +248,7 @@ class AppTheme {
       // Text Button Theme
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.primary,
+          foregroundColor: AppColors.primaryLight,
           textStyle: AppTextStyles.buttonSmall,
         ),
       ),
@@ -271,7 +271,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSizes.radiusMedium),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+          borderSide: const BorderSide(color: AppColors.primaryLight, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSizes.radiusMedium),
@@ -299,11 +299,11 @@ class AppTheme {
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return AppColors.primary;
+            return AppColors.primaryLight;
           }
           return AppColors.surfaceDark;
         }),
-        checkColor: WidgetStateProperty.all(AppColors.textInverse),
+        checkColor: WidgetStateProperty.all(AppColors.primaryDark),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSizes.radiusSmall),
         ),
@@ -312,7 +312,7 @@ class AppTheme {
       // Bottom Navigation Bar Theme
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: AppColors.surfaceDark,
-        selectedItemColor: AppColors.primary,
+        selectedItemColor: AppColors.primaryLight,
         unselectedItemColor: AppColors.darkTextSecondary,
         elevation: AppSizes.elevationXLarge,
         type: BottomNavigationBarType.fixed,

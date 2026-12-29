@@ -78,21 +78,21 @@ class TermsConditionsScreen extends StatelessWidget {
                     _buildSection(
                       title: '1. Acceptance of Terms',
                         content:
-                          'By accessing and using Cartxis, you accept and agree to be bound by the terms and provision of this agreement. If you do not agree to abide by the above, please do not use this service.',
+                          'By accessing and using AS Mobitech, you accept and agree to be bound by the terms and provision of this agreement. If you do not agree to abide by the above, please do not use this service.',
                       isDark: isDark,
                     ),
 
                     _buildSection(
                       title: '2. Use License',
                         content:
-                          'Permission is granted to temporarily download one copy of the materials on Cartxis\'s app for personal, non-commercial transitory viewing only. This is the grant of a license, not a transfer of title, and under this license you may not:\n\n• Modify or copy the materials\n• Use the materials for any commercial purpose\n• Attempt to decompile or reverse engineer any software\n• Remove any copyright or proprietary notations\n• Transfer the materials to another person',
+                          'Permission is granted to temporarily download one copy of the materials on AS Mobitech\'s app for viewing products and using the shopping platform. This is the grant of a license, not a transfer of title, and under this license you may not:\n\n• Modify or copy the materials\n• Use copyrighted materials without authorization\n• Attempt to decompile or reverse engineer any software\n• Remove any copyright or proprietary notations\n• Transfer the materials to another person',
                       isDark: isDark,
                     ),
 
                     _buildSection(
                       title: '3. Account Terms',
                         content:
-                          'You are responsible for maintaining the security of your account and password. Cartxis cannot and will not be liable for any loss or damage from your failure to comply with this security obligation.\n\nYou must provide accurate and complete information when creating your account. You are fully responsible for all activities that occur under your account.',
+                          'You are responsible for maintaining the security of your account and password. AS Mobitech cannot and will not be liable for any loss or damage from your failure to comply with this security obligation.\n\nYou must provide accurate and complete information when creating your account. You are fully responsible for all activities that occur under your account.',
                       isDark: isDark,
                     ),
 
@@ -127,14 +127,14 @@ class TermsConditionsScreen extends StatelessWidget {
                     _buildSection(
                       title: '8. Returns and Refunds',
                       content:
-                          'Our return policy allows returns within 30 days of purchase. Items must be unused and in their original packaging. Please refer to our full Return Policy for detailed information.',
+                          'Returns and refunds are subject to the applicable return policy. Please contact AS Mobitech support for details.',
                       isDark: isDark,
                     ),
 
                     _buildSection(
                       title: '9. Limitation of Liability',
                         content:
-                          'In no event shall Cartxis or its suppliers be liable for any damages (including, without limitation, damages for loss of data or profit, or due to business interruption) arising out of the use or inability to use Cartxis.',
+                          'In no event shall AS Mobitech or its suppliers be liable for any damages (including, without limitation, damages for loss of data or profit, or due to business interruption) arising out of the use or inability to use AS Mobitech.',
                       isDark: isDark,
                     ),
 
@@ -155,7 +155,7 @@ class TermsConditionsScreen extends StatelessWidget {
                     _buildSection(
                       title: '12. Contact Information',
                         content:
-                          'If you have any questions about these Terms and Conditions, please contact us at:\n\nEmail: legal@cartxis.com\nPhone: +1 (800) 123-4567',
+                          'If you have any questions about these Terms and Conditions, please contact us at:\n\nEmail: asmobileaccessories.support@gmail.com\nPhone: +91 9030630760',
                       isDark: isDark,
                     ),
 
@@ -188,7 +188,7 @@ class TermsConditionsScreen extends StatelessWidget {
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              'By using Cartxis, you acknowledge that you have read and understood these Terms and Conditions.',
+                              'By using AS Mobitech, you acknowledge that you have read and understood these Terms and Conditions.',
                               style: TextStyle(
                                 fontSize: 14,
                                 color: isDark

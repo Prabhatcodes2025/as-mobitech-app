@@ -1,7 +1,10 @@
+import '../../utils/catalog_cart_controller.dart';
+import '../../widgets/catalog_quantity_control.dart';
+
 import 'package:flutter/material.dart';
 import 'package:cartxis_app/core/constants/app_colors.dart';
 import 'package:cartxis_app/data/services/product_service.dart';
-import 'package:cartxis_app/data/services/cart_service.dart';
+
 import 'package:cartxis_app/data/services/wishlist_service.dart';
 import 'package:cartxis_app/data/models/product_model.dart';
 import 'package:cartxis_app/presentation/screens/products/product_detail_screen.dart';
@@ -19,7 +22,7 @@ class FeaturedProductsScreen extends StatefulWidget {
 
 class _FeaturedProductsScreenState extends State<FeaturedProductsScreen> {
   final _productService = ProductService();
-  final _cartService = CartService();
+  final _catalogCart = CatalogCartController();
   final _wishlistService = WishlistService();
   final _scrollController = ScrollController();
   
@@ -27,7 +30,7 @@ class _FeaturedProductsScreenState extends State<FeaturedProductsScreen> {
   bool _isLoadingInitial = true;
   bool _isLoadingMore = false;
   bool _hasMore = true;
-  int? _addingToCartProductId;
+
   
   int _currentPage = 1;
   final int _perPage = 20;
@@ -35,6 +38,7 @@ class _FeaturedProductsScreenState extends State<FeaturedProductsScreen> {
   @override
   void initState() {
     super.initState();
+    _catalogCart.refresh();
     _loadProducts();
     _scrollController.addListener(_onScroll);
   }
@@ -42,6 +46,7 @@ class _FeaturedProductsScreenState extends State<FeaturedProductsScreen> {
   @override
   void dispose() {
     _scrollController.dispose();
+    _catalogCart.dispose();
     super.dispose();
   }
 
@@ -116,47 +121,7 @@ class _FeaturedProductsScreenState extends State<FeaturedProductsScreen> {
     }
   }
 
-  Future<void> _addToCart(ProductModel product) async {
-    if (_addingToCartProductId != null) return;
 
-    if (!await CartFeedback.ensureLoggedIn(context)) {
-      return;
-    }
-
-    setState(() {
-      _addingToCartProductId = product.id;
-    });
-
-    try {
-      await _cartService.addToCart(
-        productId: product.id,
-        quantity: 1,
-      );
-
-      widget.onCartChanged?.call();
-
-      if (mounted) {
-        setState(() {
-          _addingToCartProductId = null;
-        });
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${product.name} added to cart'),
-            backgroundColor: AppColors.primary,
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _addingToCartProductId = null;
-        });
-        CartFeedback.showAddError(context, e);
-      }
-    }
-  }
 
   Future<void> _toggleWishlist(ProductModel product) async {
     try {
@@ -233,13 +198,16 @@ class _FeaturedProductsScreenState extends State<FeaturedProductsScreen> {
           : _products.isEmpty
               ? _buildEmptyState(isDark)
               : RefreshIndicator(
-                  onRefresh: _loadProducts,
+                  onRefresh: () async {
+  await _loadProducts();
+  await _catalogCart.refresh();
+},
                   child: GridView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.all(16),
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
-                      childAspectRatio: 0.7,
+                      mainAxisExtent: 310,
                       crossAxisSpacing: 16,
                       mainAxisSpacing: 16,
                     ),
@@ -262,7 +230,7 @@ class _FeaturedProductsScreenState extends State<FeaturedProductsScreen> {
       padding: const EdgeInsets.all(16),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        childAspectRatio: 0.7,
+        mainAxisExtent: 310,
         crossAxisSpacing: 16,
         mainAxisSpacing: 16,
       ),
@@ -320,16 +288,19 @@ class _FeaturedProductsScreenState extends State<FeaturedProductsScreen> {
         : imageUrl;
 
     return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => ProductDetailScreen(
-              product: product.toJson(),
-            ),
-          ),
-        );
-      },
+      onTap: () async {
+  await Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (context) => ProductDetailScreen(
+        product: product.toJson(),
+      ),
+    ),
+  );
+  if (!mounted) return;
+  await _catalogCart.refresh();
+  if (mounted) widget.onCartChanged?.call();
+},
       child: Container(
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF1A2633) : Colors.white,
@@ -497,40 +468,16 @@ class _FeaturedProductsScreenState extends State<FeaturedProductsScreen> {
                             ],
                           ),
                         ),
-                        InkWell(
-                          onTap: _addingToCartProductId != null
-                              ? null
-                              : () => _addToCart(product),
-                          borderRadius: BorderRadius.circular(13),
-                          child: Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: _addingToCartProductId == product.id
-                                  ? AppColors.primary.withOpacity(0.5)
-                                  : AppColors.primary,
-                              shape: BoxShape.circle,
-                            ),
-                            child: _addingToCartProductId == product.id
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: Padding(
-                                      padding: EdgeInsets.all(6),
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                                      ),
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.add,
-                                    size: 16,
-                                    color: Colors.white,
-                                  ),
-                          ),
-                        ),
-                      ],
+                                              ],
+                    ),
+                    Text(
+                      'MOQ: ${product.minimumOrderQuantity}',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    const SizedBox(height: 4),
+                    CatalogQuantityControl(
+                      product: product,
+                      controller: _catalogCart,
                     ),
                   ],
                 ),
@@ -542,3 +489,4 @@ class _FeaturedProductsScreenState extends State<FeaturedProductsScreen> {
     );
   }
 }
+

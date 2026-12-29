@@ -1,0 +1,115 @@
+﻿import 'package:flutter/material.dart';
+import '../../data/models/product_model.dart';
+import '../utils/catalog_cart_controller.dart';
+
+class CatalogQuantityControl extends StatelessWidget {
+  final ProductModel product;
+  final CatalogCartController controller;
+
+  const CatalogQuantityControl({
+    super.key,
+    required this.product,
+    required this.controller,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final qty = controller.quantity(product.id);
+        final busy = controller.busy;
+
+        if (controller.failed) {
+          return SizedBox(
+            width: double.infinity,
+            height: 36,
+            child: OutlinedButton(
+              onPressed: busy ? null : controller.refresh,
+              child: const Text('Retry cart'),
+            ),
+          );
+        }
+
+        if (product.hasVariants || qty == 0) {
+          return SizedBox(
+            width: double.infinity,
+            height: 36,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                padding: EdgeInsets.zero,
+              ),
+              onPressed: busy ||
+                      (!product.hasVariants && !product.canPurchase)
+                  ? null
+                  : () => controller.add(context, product),
+              child: Text(
+                product.hasVariants
+                    ? 'Select Model'
+                    : product.canPurchase
+                        ? 'ADD +'
+                        : 'Unavailable',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          );
+        }
+
+        final colors = Theme.of(context).colorScheme;
+
+        return Container(
+          height: 36,
+          decoration: BoxDecoration(
+            color: colors.primary,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(
+                  minWidth: 32,
+                  minHeight: 36,
+                ),
+                onPressed: busy
+                    ? null
+                    : () => controller.change(context, product, -1),
+                icon: Icon(
+                  Icons.remove,
+                  color: colors.onPrimary,
+                  size: 18,
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  '$qty',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: colors.onPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(
+                  minWidth: 32,
+                  minHeight: 36,
+                ),
+                onPressed: busy ||
+                        !product.isValidQuantity(qty + 1)
+                    ? null
+                    : () => controller.change(context, product, 1),
+                icon: Icon(
+                  Icons.add,
+                  color: colors.onPrimary,
+                  size: 18,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

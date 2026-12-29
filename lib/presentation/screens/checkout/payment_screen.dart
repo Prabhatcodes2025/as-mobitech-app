@@ -8,6 +8,7 @@ class PaymentScreen extends StatefulWidget {
   final List<dynamic> paymentMethods;
   final Map<String, dynamic>? checkoutSummary;
   final Map<String, dynamic> selectedAddress;
+  final int? billingAddressId;
   final Map<String, dynamic> selectedShippingMethod;
 
   const PaymentScreen({
@@ -15,6 +16,7 @@ class PaymentScreen extends StatefulWidget {
     required this.paymentMethods,
     this.checkoutSummary,
     required this.selectedAddress,
+    this.billingAddressId,
     required this.selectedShippingMethod,
   });
 
@@ -26,6 +28,37 @@ class _PaymentScreenState extends State<PaymentScreen> {
   final CheckoutService _checkoutService = CheckoutService();
   String? _selectedPayment;
   bool _isLoading = false;
+  Map<String, dynamic>? _summary;
+  bool _quoteReady = false;
+
+  Future<void> _refreshQuote(String code) async {
+    if (_isLoading) return;
+    setState(() {
+      _selectedPayment = code;
+      _isLoading = true;
+      _quoteReady = false;
+    });
+    try {
+      final summary = await _checkoutService.getCheckoutSummary(
+          paymentMethod: _selectedPayment!);
+      if (!mounted) return;
+      final total = double.tryParse(
+          (summary["grand_total"] ?? summary["total"]).toString());
+      if (total == null || !total.isFinite || total < 0) {
+        throw Exception("Invalid checkout total");
+      }
+      setState(() {
+        _summary = summary;
+        _quoteReady = true;
+      });
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Unable to update payment total: $e')));
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
 
   @override
   void initState() {
@@ -33,6 +66,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
     // Auto-select first payment method
     if (widget.paymentMethods.isNotEmpty) {
       _selectedPayment = widget.paymentMethods[0]['code'];
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _selectedPayment != null)
+          _refreshQuote(_selectedPayment!);
+      });
     }
   }
 
@@ -73,7 +110,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF101922) : const Color(0xFFF6F7F8),
+      backgroundColor:
+          isDark ? const Color(0xFF101922) : const Color(0xFFF6F7F8),
       body: Stack(
         children: [
           // Main scrollable content
@@ -124,7 +162,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          color:
+                              isDark ? Colors.white : const Color(0xFF0F172A),
                           height: 1.2,
                         ),
                       ),
@@ -136,7 +175,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: widget.paymentMethods.length,
-                        separatorBuilder: (context, index) => const SizedBox(height: 12),
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(height: 12),
                         itemBuilder: (context, index) {
                           final method = widget.paymentMethods[index];
                           return _buildPaymentOption(method, isDark);
@@ -159,8 +199,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 color: isDark ? const Color(0xFF1E2936) : Colors.white,
                 border: Border(
                   top: BorderSide(
-                    color: isDark 
-                        ? const Color(0xFF334155) 
+                    color: isDark
+                        ? const Color(0xFF334155)
                         : const Color(0xFFE2E8F0),
                   ),
                 ),
@@ -185,17 +225,27 @@ class _PaymentScreenState extends State<PaymentScreen> {
                           'Total to pay',
                           style: TextStyle(
                             fontSize: 14,
-                            color: isDark 
-                                ? Colors.grey.shade400 
+                            color: isDark
+                                ? Colors.grey.shade400
                                 : Colors.grey.shade600,
                           ),
                         ),
-                        StyledPriceText(
-                          amount: (widget.checkoutSummary?['total'] as num?)?.toDouble() ?? 0.0,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : const Color(0xFF0F172A),
-                        ),
+                        if (_quoteReady &&
+                            double.tryParse((_summary?['grand_total'] ??
+                                        _summary?['total'])
+                                    .toString()) !=
+                                null)
+                          StyledPriceText(
+                            amount: double.parse(
+                                (_summary?['grand_total'] ?? _summary?['total'])
+                                    .toString()),
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color:
+                                isDark ? Colors.white : const Color(0xFF0F172A),
+                          )
+                        else
+                          Text(_isLoading ? 'Updating…' : 'Not confirmed'),
                       ],
                     ),
 
@@ -203,24 +253,31 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
                     // Continue Button
                     ElevatedButton(
-                      onPressed: _isLoading || _selectedPayment == null
+                      onPressed: _isLoading ||
+                              !_quoteReady ||
+                              _selectedPayment == null
                           ? null
                           : () async {
                               setState(() {
                                 _isLoading = true;
                               });
-                              
+
                               try {
                                 // Fetch checkout summary (payment method is set in review_screen
                                 // for each gateway — Razorpay, Stripe, and COD/PhonePe/others)
-                                final summary = await _checkoutService.getCheckoutSummary();
-                                
+
+                                final summary =
+                                    await _checkoutService.getCheckoutSummary(
+                                        paymentMethod: _selectedPayment!);
+
                                 // Get selected payment method details
-                                final selectedPaymentMethod = widget.paymentMethods.firstWhere(
-                                  (method) => method['code'] == _selectedPayment,
+                                final selectedPaymentMethod =
+                                    widget.paymentMethods.firstWhere(
+                                  (method) =>
+                                      method['code'] == _selectedPayment,
                                   orElse: () => {},
                                 );
-                                
+
                                 // Navigate to review screen
                                 if (mounted) {
                                   Navigator.push(
@@ -229,8 +286,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
                                       builder: (_) => ReviewScreen(
                                         checkoutSummary: summary,
                                         selectedAddress: widget.selectedAddress,
-                                        selectedShippingMethod: widget.selectedShippingMethod,
-                                        selectedPaymentMethod: selectedPaymentMethod,
+                                        billingAddressId:
+                                            widget.billingAddressId,
+                                        selectedShippingMethod:
+                                            widget.selectedShippingMethod,
+                                        selectedPaymentMethod:
+                                            selectedPaymentMethod,
                                       ),
                                     ),
                                   );
@@ -271,7 +332,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                               height: 20,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                valueColor:
+                                    AlwaysStoppedAnimation<Color>(Colors.white),
                               ),
                             )
                           else
@@ -283,7 +345,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                               ),
                             ),
                           const SizedBox(width: 8),
-                          if (!_isLoading) const Icon(Icons.arrow_forward, size: 20),
+                          if (!_isLoading)
+                            const Icon(Icons.arrow_forward, size: 20),
                         ],
                       ),
                     ),
@@ -297,8 +360,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         Icon(
                           Icons.lock,
                           size: 14,
-                          color: isDark 
-                              ? Colors.grey.shade500 
+                          color: isDark
+                              ? Colors.grey.shade500
                               : Colors.grey.shade400,
                         ),
                         const SizedBox(width: 6),
@@ -308,8 +371,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                             fontSize: 10,
                             fontWeight: FontWeight.w600,
                             letterSpacing: 0.8,
-                            color: isDark 
-                                ? Colors.grey.shade500 
+                            color: isDark
+                                ? Colors.grey.shade500
                                 : Colors.grey.shade400,
                           ),
                         ),
@@ -405,27 +468,21 @@ class _PaymentScreenState extends State<PaymentScreen> {
     final String iconName = method['icon'] ?? '';
 
     return GestureDetector(
-      onTap: () {
-        setState(() {
-          _selectedPayment = code;
-        });
-      },
+      onTap: _isLoading ? null : () => _refreshQuote(code),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: isSelected 
-              ? (isDark 
-                  ? AppColors.primary.withOpacity(0.1) 
+          color: isSelected
+              ? (isDark
+                  ? AppColors.primary.withOpacity(0.1)
                   : AppColors.primary.withOpacity(0.05))
               : (isDark ? const Color(0xFF1E2936) : Colors.white),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected 
-                ? AppColors.primary 
-                : (isDark 
-                    ? const Color(0xFF334155) 
-                    : const Color(0xFFE2E8F0)),
+            color: isSelected
+                ? AppColors.primary
+                : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
             width: 2,
           ),
           boxShadow: [
@@ -472,9 +529,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                     description,
                     style: TextStyle(
                       fontSize: 12,
-                      color: isDark 
-                          ? Colors.grey.shade400 
-                          : Colors.grey.shade600,
+                      color:
+                          isDark ? Colors.grey.shade400 : Colors.grey.shade600,
                     ),
                   ),
                 ],
@@ -489,16 +545,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: isSelected 
-                      ? AppColors.primary 
-                      : (isDark 
-                          ? const Color(0xFF475569) 
+                  color: isSelected
+                      ? AppColors.primary
+                      : (isDark
+                          ? const Color(0xFF475569)
                           : const Color(0xFFCBD5E1)),
                   width: 2,
                 ),
-                color: isSelected 
-                    ? AppColors.primary 
-                    : Colors.transparent,
+                color: isSelected ? AppColors.primary : Colors.transparent,
               ),
               child: isSelected
                   ? const Icon(

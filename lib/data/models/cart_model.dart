@@ -1,5 +1,14 @@
 import 'product_model.dart';
 
+int? _cartInt(dynamic value) {
+  return int.tryParse(value?.toString() ?? '');
+}
+
+double _cartDouble(dynamic value) {
+  return double.tryParse(value?.toString() ?? '') ?? 0.0;
+}
+
+
 /// Cart Model
 class CartModel {
   final int id;
@@ -20,7 +29,7 @@ class CartModel {
 
   factory CartModel.fromJson(Map<String, dynamic> json) {
     return CartModel(
-      id: json['id'] as int? ?? 0,
+      id: _cartInt(json['id']) ?? 0,
       items: json['items'] != null
           ? (json['items'] as List<dynamic>)
               .map((item) => CartItemModel.fromJson(item as Map<String, dynamic>? ?? {}))
@@ -28,7 +37,7 @@ class CartModel {
           : [],
       summary: json['summary'] != null
           ? CartSummary.fromJson(json['summary'] as Map<String, dynamic>)
-          : CartSummary(itemsCount: 0, subtotal: 0.0, discount: 0.0, total: 0.0, currency: 'USD'),
+          : CartSummary(itemsCount: 0, subtotal: 0.0, discount: 0.0, total: 0.0, currency: 'INR'),
       coupon: json['coupon'] != null
           ? CartCoupon.fromJson(json['coupon'] as Map<String, dynamic>)
           : CartCoupon(),
@@ -62,14 +71,14 @@ class CartItemModel {
 
   factory CartItemModel.fromJson(Map<String, dynamic> json) {
     return CartItemModel(
-      id: json['id'] as int? ?? 0,
-      productId: json['product_id'] as int? ?? 0,
-      variantId: json['variant_id'] as int?,
+      id: _cartInt(json['id']) ?? 0,
+      productId: _cartInt(json['product_id']) ?? (json['product'] is Map ? _cartInt(json['product']['id']) : null) ?? 0,
+      variantId: _cartInt(json['variant_id']),
       product: ProductModel.fromJson(json['product'] as Map<String, dynamic>? ?? {}),
-      quantity: json['quantity'] as int? ?? 1,
-      price: json['price'] != null ? (json['price'] as num).toDouble() : 0.0,
-      subtotal: json['subtotal'] != null ? (json['subtotal'] as num).toDouble() : 0.0,
-      currency: json['currency'] as String? ?? 'USD',
+      quantity: _cartInt(json['quantity']) ?? 1,
+      price: _cartDouble(json['price']),
+      subtotal: _cartDouble(json['subtotal']),
+      currency: json['currency'] as String? ?? 'INR',
     );
   }
 }
@@ -92,11 +101,11 @@ class CartSummary {
 
   factory CartSummary.fromJson(Map<String, dynamic> json) {
     return CartSummary(
-      itemsCount: json['items_count'] as int? ?? 0,
-      subtotal: json['subtotal'] != null ? (json['subtotal'] as num).toDouble() : 0.0,
-      discount: json['discount'] != null ? (json['discount'] as num).toDouble() : 0.0,
-      total: json['total'] != null ? (json['total'] as num).toDouble() : 0.0,
-      currency: json['currency'] as String? ?? 'USD',
+      itemsCount: _cartInt(json['items_count']) ?? 0,
+      subtotal: _cartDouble(json['subtotal']),
+      discount: _cartDouble(json['discount']),
+      total: _cartDouble(json['total']),
+      currency: json['currency'] as String? ?? 'INR',
     );
   }
 }
@@ -114,7 +123,7 @@ class CartCoupon {
   factory CartCoupon.fromJson(Map<String, dynamic> json) {
     return CartCoupon(
       code: json['code'] as String?,
-      discountAmount: json['discount_amount'] != null ? (json['discount_amount'] as num).toDouble() : 0.0,
+      discountAmount: _cartDouble(json['discount_amount']),
     );
   }
 }

@@ -3,11 +3,11 @@ class AppStrings {
   AppStrings._();
 
   // App Info
-  static const String appName = 'Cartxis';
+  static const String appName = 'AS Mobitech';
   static const String appTagline = 'eCommerce';
     // Keep in sync with pubspec.yaml / GitHub release (x.y.z, no build number).
     static const String appVersion = '1.0.4';
-  static const String poweredBy = 'Powered by Cartxis API';
+  static const String poweredBy = 'AS Mobitech';
 
   // Splash Screen
   static const String checkingAuth = 'Getting things ready…';

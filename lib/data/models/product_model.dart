@@ -1,3 +1,29 @@
+
+double? _doubleValue(dynamic value) {
+  return double.tryParse(value?.toString() ?? '');
+}
+
+int? _intValue(dynamic value) {
+  return int.tryParse(value?.toString() ?? '');
+}
+
+bool _boolValue(dynamic value, {bool fallback = false}) {
+  if (value == null) return fallback;
+  return value == true || value == 1 ||
+      value.toString().toLowerCase() == 'true' ||
+      value.toString() == '1';
+}
+
+Map<String, dynamic> _mapValue(dynamic value) {
+  return value is Map
+      ? Map<String, dynamic>.from(value)
+      : <String, dynamic>{};
+}
+
+List<dynamic> _listValue(dynamic value) {
+  return value is List ? List<dynamic>.from(value) : [];
+}
+
 /// Product Dimensions Model
 class ProductDimensions {
   final double? length;
@@ -12,9 +38,9 @@ class ProductDimensions {
 
   factory ProductDimensions.fromJson(Map<String, dynamic> json) {
     return ProductDimensions(
-      length: json['length'] != null ? (json['length'] as num).toDouble() : null,
-      width: json['width'] != null ? (json['width'] as num).toDouble() : null,
-      height: json['height'] != null ? (json['height'] as num).toDouble() : null,
+      length: _doubleValue(json['length']),
+      width: _doubleValue(json['width']),
+      height: _doubleValue(json['height']),
     );
   }
 
@@ -39,8 +65,8 @@ class ReviewsSummary {
 
   factory ReviewsSummary.fromJson(Map<String, dynamic> json) {
     return ReviewsSummary(
-      averageRating: json['average_rating'] != null ? (json['average_rating'] as num).toDouble() : 0.0,
-      totalReviews: json['total_reviews'] as int? ?? 0,
+      averageRating: _doubleValue(json['average_rating']) ?? 0.0,
+      totalReviews: _intValue(json['total_reviews']) ?? 0,
     );
   }
 
@@ -66,9 +92,9 @@ class ProductMeta {
 
   factory ProductMeta.fromJson(Map<String, dynamic> json) {
     return ProductMeta(
-      metaTitle: json['meta_title'] as String?,
-      metaDescription: json['meta_description'] as String?,
-      metaKeywords: json['meta_keywords'] as String?,
+      metaTitle: json['meta_title']?.toString(),
+      metaDescription: json['meta_description']?.toString(),
+      metaKeywords: json['meta_keywords']?.toString(),
     );
   }
 
@@ -104,10 +130,20 @@ class ProductModel {
   final dynamic brand;
   final List<dynamic> categories;
   final List<dynamic> images;
+  final List<dynamic> attributes;
   final ReviewsSummary reviewsSummary;
   final ProductMeta meta;
   final String createdAt;
   final String updatedAt;
+
+  // MOQ and variant fields
+  final int minQuantity;
+  final int? maxQuantity;
+  final bool manageStock;
+  final bool hasVariants;
+  final List<ProductModel> variants;
+  final String? image;
+  final String type;
 
   ProductModel({
     required this.id,
@@ -131,45 +167,158 @@ class ProductModel {
     this.brand,
     required this.categories,
     required this.images,
+    this.attributes = const [],
     required this.reviewsSummary,
     required this.meta,
     required this.createdAt,
     required this.updatedAt,
+    this.minQuantity = 1,
+    this.maxQuantity,
+    this.manageStock = true,
+    this.hasVariants = false,
+    this.variants = const [],
+    this.image,
+    this.type = 'simple',
   });
 
+  int get minimumOrderQuantity =>
+      minQuantity < 1 ? 1 : minQuantity;
+
+  int? get maximumOrderQuantity {
+    if (!manageStock) return maxQuantity;
+
+    if (maxQuantity == null) return quantity;
+
+    return maxQuantity! < quantity
+        ? maxQuantity!
+        : quantity;
+  }
+
+  bool get canPurchase {
+    if (!inStock || type == 'quote') return false;
+
+    final maximum = maximumOrderQuantity;
+
+    return maximum == null ||
+        maximum >= minimumOrderQuantity;
+  }
+
+  bool isValidQuantity(int value) {
+    if (!canPurchase || value < minimumOrderQuantity) {
+      return false;
+    }
+
+    final maximum = maximumOrderQuantity;
+
+    return maximum == null || value <= maximum;
+  }
+
+  double get effectivePrice => finalPrice;
+
+  String get primaryImage {
+    if (image != null && image!.isNotEmpty) {
+      return image!;
+    }
+
+    for (final item in images) {
+      if (item is String && item.isNotEmpty) {
+        return item;
+      }
+
+      if (item is Map) {
+        final url = item['url']?.toString() ??
+            item['path']?.toString() ??
+            item['thumbnail']?.toString() ??
+            '';
+
+        if (url.isNotEmpty) return url;
+      }
+    }
+
+    return '';
+  }
+
   factory ProductModel.fromJson(Map<String, dynamic> json) {
+    final regularPrice = _doubleValue(json['price']) ?? 0.0;
+    final specialPrice = _doubleValue(json['special_price']);
+
+    final finalPrice =
+        _doubleValue(json['final_price']) ??
+        specialPrice ??
+        regularPrice;
+
+    final parsedVariants = _listValue(json['variants'])
+        .whereType<Map>()
+        .map((item) => ProductModel.fromJson(
+              Map<String, dynamic>.from(item),
+            ))
+        .toList();
+
+    final minimum = _intValue(json['min_quantity']) ?? 1;
+
+    final parsedImages = _listValue(json['images']);
+    final image = json['image']?.toString();
+
+    if (parsedImages.isEmpty &&
+        image != null &&
+        image.isNotEmpty) {
+      parsedImages.add({
+        'url': image,
+        'path': image,
+        'thumbnail': image,
+      });
+    }
+
     return ProductModel(
-      id: json['id'] as int? ?? 0,
-      sku: json['sku'] as String? ?? '',
-      name: json['name'] as String? ?? 'Unnamed Product',
-      slug: json['slug'] as String? ?? '',
-      description: json['description'] as String?,
-      shortDescription: json['short_description'] as String?,
-      price: json['price'] != null ? (json['price'] as num).toDouble() : 0.0,
-      specialPrice: json['special_price'] != null ? (json['special_price'] as num).toDouble() : null,
-      finalPrice: json['final_price'] != null ? (json['final_price'] as num).toDouble() : 0.0,
-      discountPercentage: json['discount_percentage'] != null ? (json['discount_percentage'] as num).toDouble() : 0.0,
-      currency: json['currency'] as String? ?? 'USD',
-      stockStatus: json['stock_status'] as String? ?? 'out_of_stock',
-      quantity: json['quantity'] as int? ?? 0,
-      inStock: json['in_stock'] as bool? ?? false,
-      isFeatured: json['is_featured'] as bool? ?? false,
-      isNew: json['is_new'] as bool? ?? false,
-      weight: json['weight'] as String?,
-      dimensions: json['dimensions'] != null 
-          ? ProductDimensions.fromJson(json['dimensions'] as Map<String, dynamic>) 
-          : ProductDimensions(),
+      id: _intValue(json['id']) ?? 0,
+      sku: json['sku']?.toString() ?? '',
+      name: json['name']?.toString() ?? 'Unnamed Product',
+      slug: json['slug']?.toString() ?? '',
+      description: json['description']?.toString(),
+      shortDescription: json['short_description']?.toString(),
+      price: regularPrice,
+      specialPrice: specialPrice,
+      finalPrice: finalPrice,
+      discountPercentage:
+          _doubleValue(json['discount_percentage']) ?? 0.0,
+      currency: json['currency']?.toString() ?? 'INR',
+      stockStatus:
+          json['stock_status']?.toString() ?? 'out_of_stock',
+      quantity: _intValue(json['quantity']) ?? 0,
+      inStock: _boolValue(
+        json['in_stock'],
+        fallback: json['stock_status'] == 'in_stock',
+      ),
+      isFeatured: _boolValue(json['is_featured']),
+      isNew: _boolValue(json['is_new']),
+      weight: json['weight']?.toString(),
+      dimensions: ProductDimensions.fromJson(
+        _mapValue(json['dimensions']),
+      ),
       brand: json['brand'],
-      categories: (json['categories'] as List<dynamic>?) ?? [],
-      images: (json['images'] as List<dynamic>?) ?? [],
-      reviewsSummary: json['reviews_summary'] != null
-          ? ReviewsSummary.fromJson(json['reviews_summary'] as Map<String, dynamic>)
-          : ReviewsSummary(averageRating: 0.0, totalReviews: 0),
-      meta: json['meta'] != null
-          ? ProductMeta.fromJson(json['meta'] as Map<String, dynamic>)
-          : ProductMeta(),
-      createdAt: json['created_at'] as String? ?? '',
-      updatedAt: json['updated_at'] as String? ?? '',
+      categories: _listValue(json['categories']),
+      images: parsedImages,
+      attributes: _listValue(json['attributes']),
+      reviewsSummary: ReviewsSummary.fromJson(
+        _mapValue(json['reviews_summary']),
+      ),
+      meta: ProductMeta.fromJson(
+        _mapValue(json['meta']),
+      ),
+      createdAt: json['created_at']?.toString() ?? '',
+      updatedAt: json['updated_at']?.toString() ?? '',
+      minQuantity: minimum < 1 ? 1 : minimum,
+      maxQuantity: _intValue(json['max_quantity']),
+      manageStock: _boolValue(
+        json['manage_stock'],
+        fallback: true,
+      ),
+      hasVariants:
+          _boolValue(json['has_variants']) ||
+          parsedVariants.isNotEmpty,
+      variants: parsedVariants,
+      image: image,
+      type: json['type']?.toString() ?? 'simple',
     );
   }
 
@@ -196,10 +345,18 @@ class ProductModel {
       'brand': brand,
       'categories': categories,
       'images': images,
+      'attributes': attributes,
       'reviews_summary': reviewsSummary.toJson(),
       'meta': meta.toJson(),
       'created_at': createdAt,
       'updated_at': updatedAt,
+      'min_quantity': minQuantity,
+      'max_quantity': maxQuantity,
+      'manage_stock': manageStock,
+      'has_variants': hasVariants,
+      'variants': variants.map((item) => item.toJson()).toList(),
+      'image': image,
+      'type': type,
     };
   }
 }
@@ -228,14 +385,14 @@ class PaginationMeta {
 
   factory PaginationMeta.fromJson(Map<String, dynamic> json) {
     return PaginationMeta(
-      currentPage: json['current_page'] as int? ?? 0,
-      perPage: json['per_page'] as int? ?? 0,
-      total: json['total'] as int? ?? 0,
-      lastPage: json['last_page'] as int? ?? 0,
-      from: json['from'] as int? ?? 0,
-      to: json['to'] as int? ?? 0,
-      timestamp: json['timestamp'] as String? ?? '',
-      version: json['version'] as String? ?? '1.0',
+      currentPage: _intValue(json['current_page']) ?? 0,
+      perPage: _intValue(json['per_page']) ?? 0,
+      total: _intValue(json['total']) ?? 0,
+      lastPage: _intValue(json['last_page']) ?? 0,
+      from: _intValue(json['from']) ?? 0,
+      to: _intValue(json['to']) ?? 0,
+      timestamp: json['timestamp']?.toString() ?? '',
+      version: json['version']?.toString() ?? '1.0',
     );
   }
 
@@ -269,10 +426,10 @@ class PaginationLinks {
 
   factory PaginationLinks.fromJson(Map<String, dynamic> json) {
     return PaginationLinks(
-      first: json['first'] as String?,
-      last: json['last'] as String?,
-      prev: json['prev'] as String?,
-      next: json['next'] as String?,
+      first: json['first']?.toString(),
+      last: json['last']?.toString(),
+      prev: json['prev']?.toString(),
+      next: json['next']?.toString(),
     );
   }
 
@@ -303,14 +460,23 @@ class ProductsResponse {
   });
 
   factory ProductsResponse.fromJson(Map<String, dynamic> json) {
+    final products = _listValue(json['data'])
+        .whereType<Map>()
+        .map((item) => ProductModel.fromJson(
+              Map<String, dynamic>.from(item),
+            ))
+        .toList();
+
     return ProductsResponse(
-      success: json['success'] as bool,
-      message: json['message'] as String,
-      data: (json['data'] as List<dynamic>)
-          .map((item) => ProductModel.fromJson(item as Map<String, dynamic>))
-          .toList(),
-      meta: PaginationMeta.fromJson(json['meta'] as Map<String, dynamic>),
-      links: PaginationLinks.fromJson(json['links'] as Map<String, dynamic>),
+      success: _boolValue(json['success']),
+      message: json['message']?.toString() ?? '',
+      data: products,
+      meta: PaginationMeta.fromJson(
+        _mapValue(json['meta']),
+      ),
+      links: PaginationLinks.fromJson(
+        _mapValue(json['links']),
+      ),
     );
   }
 

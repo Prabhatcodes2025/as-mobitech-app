@@ -296,34 +296,21 @@ class _AddressManagementScreenState extends State<AddressManagementScreen> {
   }
 
   Widget _buildAddressCard(Map<String, dynamic> address, bool isDark) {
-    final isDefault = address['is_default_shipping'] == true || address['is_default_billing'] == true;
-    final fullName = address['full_name']?.toString() ?? '${address['first_name'] ?? ''} ${address['last_name'] ?? ''}'.trim();
-    final addressLine1 = address['address1'] ?? '';
-    final addressLine2 = address['address2'] ?? '';
+    final isDefault = address['is_default'] == true || address['is_default_shipping'] == true || address['is_default_billing'] == true;
+    final company = (address['company'] ?? '').toString().trim();
+    final fullName = (address['full_name'] ?? '').toString().trim();
+    final legacyName = '${address['first_name'] ?? ''} ${address['last_name'] ?? ''}'.trim();
+    final displayName = company.isNotEmpty ? company : (fullName.isNotEmpty ? fullName : (legacyName.isNotEmpty ? legacyName : 'Address'));
+    final addressLine1 = address['address_line_1'] ?? address['address1'] ?? '';
+    final addressLine2 = address['address_line_2'] ?? address['address2'] ?? '';
     final city = address['city'] ?? '';
     final state = address['state'] ?? '';
-    final zipCode = address['zip_code'] ?? '';
-    final country = address['country'] ?? '';
-    final phone = address['phone'] ?? '';
-    
-    // Build formatted address string
-    final addressLines = [
-      if (addressLine1.toString().isNotEmpty) addressLine1,
-      if (addressLine2.toString().isNotEmpty) addressLine2,
+    final zipCode = address['postal_code'] ?? address['zip_code'] ?? '';
+    final phone = (address['phone'] ?? '').toString();
+    final addressLines = [addressLine1, addressLine2,
       [city, state, zipCode].where((s) => s.toString().isNotEmpty).join(', '),
-      if (country.toString().isNotEmpty) country,
     ].where((s) => s.toString().isNotEmpty).join('\n');
-    
-    // Get label from address data or use default
-    String label = address['label']?.toString() ?? 'Address';
-    
-    // Determine icon based on label or default status
-    IconData addressIcon = Icons.location_on;
-    if (label.toLowerCase() == 'home' || isDefault) {
-      addressIcon = Icons.home;
-    } else if (label.toLowerCase() == 'office' || label.toLowerCase() == 'work') {
-      addressIcon = Icons.work;
-    }
+    const addressIcon = Icons.business_outlined;
 
     return Container(
       decoration: BoxDecoration(
@@ -384,7 +371,7 @@ class _AddressManagementScreenState extends State<AddressManagementScreen> {
                         children: [
                           Flexible(
                             child: Text(
-                              label,
+                              displayName,
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
@@ -423,7 +410,7 @@ class _AddressManagementScreenState extends State<AddressManagementScreen> {
 
                       // Address Details
                       Text(
-                        '$fullName\n$addressLines',
+                        addressLines,
                         style: TextStyle(
                           fontSize: 14,
                           height: 1.4,
@@ -446,7 +433,7 @@ class _AddressManagementScreenState extends State<AddressManagementScreen> {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            address['phone'] as String,
+                            phone,
                             style: TextStyle(
                               fontSize: 14,
                               color: isDark

@@ -8,20 +8,13 @@ class BannerService {
 
   BannerService({ApiClient? apiClient}) : _apiClient = apiClient ?? ApiClient();
 
-  /// Fetch banners for mobile home hero placement.
-  ///
-  /// Backend examples (per CMS docs):
-  /// - GET /api/v1/banners?mobile=true&placement=home-hero&limit=2
-  /// - GET /api/v1/banners?identifiers=a,b
-  Future<List<BannerModel>> getHomeHeroBanners({int limit = 2}) async {
-    // The backend API supports filtering via `identifier` / `identifiers` (as per Postman docs).
-    // We fetch the two known identifiers used in the Home hero slot.
+  /// Fetch published website homepage banners.
+  Future<List<BannerModel>> getHomeHeroBanners({
+    int limit = 10,
+  }) async {
     return getBanners(
-      identifiers: const [
-        'mobile-home-hero-summer-sale',
-        'mobile-home-hero-fashion-week',
-      ],
-      limit: limit,
+      source: 'homepage',
+      limit: limit.clamp(1, 10).toInt(),
     );
   }
 
@@ -29,15 +22,22 @@ class BannerService {
     int? limit,
     List<String>? identifiers,
     int? channelId,
+    String? source,
   }) async {
     final queryParams = <String, String>{};
+
+    if (source != null && source.trim().isNotEmpty) {
+      queryParams['source'] = source.trim();
+    }
 
     if (limit != null) {
       queryParams['limit'] = limit.toString();
     }
+
     if (identifiers != null && identifiers.isNotEmpty) {
       queryParams['identifiers'] = identifiers.join(',');
     }
+
     if (channelId != null) {
       queryParams['channel_id'] = channelId.toString();
     }
@@ -58,33 +58,41 @@ class BannerService {
     final dynamic data = response['data'];
 
     final List<dynamic> items;
+
     if (data is List) {
       items = data;
     } else if (data is Map<String, dynamic>) {
-      final dynamic inner = data['data'] ?? data['items'] ?? data['banners'] ?? data['results'];
-      if (inner is List) {
-        items = inner;
-      } else {
-        items = const [];
-      }
+      final dynamic inner =
+          data['data'] ?? data['items'] ?? data['banners'] ?? data['results'];
+
+      items = inner is List ? inner : const [];
     } else {
       items = const [];
     }
 
     final banners = <BannerModel>[];
+
     for (final item in items) {
       if (item is Map<String, dynamic>) {
         final banner = BannerModel.fromJson(item);
-        // Keep items even if fields are missing, but prefer those with images.
         banners.add(banner);
       }
     }
 
-    // Prefer banners with image URLs first.
+    // Preserve the published website slider order.
+    if (source == 'homepage') {
+      return banners
+          .where((banner) => banner.imageUrl.trim().isNotEmpty)
+          .toList();
+    }
+
+    // Preserve existing behavior for other banner requests.
     banners.sort((a, b) {
       final aHas = a.imageUrl.trim().isNotEmpty;
       final bHas = b.imageUrl.trim().isNotEmpty;
+
       if (aHas == bHas) return 0;
+
       return bHas ? 1 : -1;
     });
 

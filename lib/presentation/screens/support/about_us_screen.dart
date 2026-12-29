@@ -74,11 +74,7 @@ class AboutUsScreen extends StatelessWidget {
                           color: AppColors.primary.withOpacity(0.1),
                           shape: BoxShape.circle,
                         ),
-                        child: Icon(
-                          Icons.shopping_bag_outlined,
-                          size: 60,
-                          color: AppColors.primary,
-                        ),
+                        child: ClipOval(child: Image.asset('assets/logo.png', fit: BoxFit.cover)),
                       ),
                     ),
                     const SizedBox(height: 24),
@@ -86,7 +82,7 @@ class AboutUsScreen extends StatelessWidget {
                     // App Name
                     Center(
                       child: Text(
-                        'Cartxis',
+                        'AS Mobitech',
                         style: TextStyle(
                           fontSize: 32,
                           fontWeight: FontWeight.bold,
@@ -114,7 +110,7 @@ class AboutUsScreen extends StatelessWidget {
                     _buildSection(
                       title: 'Our Story',
                         content:
-                          'Cartxis is a leading e-commerce platform dedicated to providing customers with an exceptional shopping experience. Founded in 2020, we\'ve grown to serve millions of customers worldwide with our commitment to quality, affordability, and customer satisfaction.',
+                          'AS Mobitech is a B2B shopping platform for mobile accessories, chargers, cables, earphones and other mobile products, serving retailers and business customers.',
                       isDark: isDark,
                     ),
 
@@ -134,70 +130,15 @@ class AboutUsScreen extends StatelessWidget {
 
                     const SizedBox(height: 24),
 
-                    // Stats Section
-                    Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1F2937) : Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isDark
-                              ? const Color(0xFF374151)
-                              : const Color(0xFFE5E7EB),
-                        ),
-                      ),
-                      child: Column(
-                        children: [
-                          _buildStatItem('5M+', 'Happy Customers', isDark),
-                          const SizedBox(height: 16),
-                          _buildStatItem('50K+', 'Products', isDark),
-                          const SizedBox(height: 16),
-                          _buildStatItem('100+', 'Countries', isDark),
-                          const SizedBox(height: 16),
-                          _buildStatItem('24/7', 'Customer Support', isDark),
-                        ],
-                      ),
+                                        _buildSection(
+                      title: 'Contact Information',
+                      content: 'Phone: +91 9030630760\nEmail: asmobileaccessories.support@gmail.com\nAddress: 10-13-123, Girmajipet, Warangal',
+                      isDark: isDark,
                     ),
-
-                    const SizedBox(height: 32),
-
-                    // Social Media Section
-                    Center(
-                      child: Column(
-                        children: [
-                          Text(
-                            'Follow Us',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: isDark
-                                  ? Colors.white
-                                  : const Color(0xFF0D141B),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              _buildSocialIcon(Icons.facebook, isDark),
-                              const SizedBox(width: 12),
-                              _buildSocialIcon(Icons.camera_alt, isDark),
-                              const SizedBox(width: 12),
-                              _buildSocialIcon(Icons.mail, isDark),
-                              const SizedBox(width: 12),
-                              _buildSocialIcon(Icons.language, isDark),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 32),
-
-                    // Copyright
+// Copyright
                     Center(
                       child: Text(
-                        '© 2025 Cartxis. All rights reserved.',
+                        '© 2026 AS Mobitech. All rights reserved.',
                         style: TextStyle(
                           fontSize: 12,
                           color: isDark

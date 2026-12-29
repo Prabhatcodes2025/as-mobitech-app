@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:cartxis_app/core/constants/app_colors.dart';
 import 'package:cartxis_app/core/constants/app_strings.dart';
 import 'package:cartxis_app/data/services/auth_service.dart';
-import 'package:cartxis_app/presentation/screens/auth/widgets/auth_logo.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -57,7 +56,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     final isLoggedIn = results.first as bool;
     Navigator.of(context).pushReplacementNamed(
-      isLoggedIn ? '/home' : '/onboarding',
+      isLoggedIn ? '/home' : '/login',
     );
   }
 
@@ -71,22 +70,16 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final canvas = isDark ? AppColors.backgroundDark : AppColors.backgroundLight;
-    final taglineColor = isDark
-        ? AppColors.darkTextSecondary.withValues(alpha: 0.95)
-        : AppColors.textSecondary.withValues(alpha: 0.9);
-    final versionColor = isDark
-        ? AppColors.darkTextSecondary.withValues(alpha: 0.7)
-        : AppColors.textHint.withValues(alpha: 0.85);
+
+    const canvas = Color(0xFF061A38);
+    final taglineColor = AppColors.darkTextSecondary.withValues(alpha: 0.95);
+    final versionColor = AppColors.darkTextSecondary.withValues(alpha: 0.7);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
-          .copyWith(
+      value: SystemUiOverlayStyle.light.copyWith(
         statusBarColor: Colors.transparent,
         systemNavigationBarColor: canvas,
-        systemNavigationBarIconBrightness:
-            isDark ? Brightness.light : Brightness.dark,
+        systemNavigationBarIconBrightness: Brightness.light,
       ),
       child: Scaffold(
         backgroundColor: canvas,
@@ -99,17 +92,11 @@ class _SplashScreenState extends State<SplashScreen>
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: isDark
-                      ? const [
-                          Color(0xFF0C1219),
-                          AppColors.backgroundDark,
-                          Color(0xFF0A1624),
-                        ]
-                      : const [
-                          Color(0xFFFFFFFF),
-                          AppColors.backgroundLight,
-                          Color(0xFFEAF4FF),
-                        ],
+                  colors: const [
+                    Color(0xFF041126),
+                    AppColors.backgroundDark,
+                    Color(0xFF061A38),
+                  ],
                   stops: const [0.0, 0.55, 1.0],
                 ),
               ),
@@ -119,8 +106,8 @@ class _SplashScreenState extends State<SplashScreen>
               right: -60,
               child: _GlowOrb(
                 size: 220,
-                color: AppColors.primary.withValues(
-                  alpha: isDark ? 0.18 : 0.10,
+                color: const Color(0xFFD4A017).withValues(
+                  alpha: 0.18,
                 ),
               ),
             ),
@@ -130,7 +117,7 @@ class _SplashScreenState extends State<SplashScreen>
               child: _GlowOrb(
                 size: 280,
                 color: AppColors.primaryLight.withValues(
-                  alpha: isDark ? 0.14 : 0.12,
+                  alpha: 0.14,
                 ),
               ),
             ),
@@ -146,13 +133,13 @@ class _SplashScreenState extends State<SplashScreen>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const AuthLogo(
-                          width: 248,
-                          height: 96,
-                        ),
+                        ClipRRect(
+                            borderRadius: BorderRadius.circular(24),
+                            child: Image.asset('assets/logo.png',
+                                width: 220, height: 220, fit: BoxFit.contain)),
                         const SizedBox(height: 20),
                         Text(
-                          'Commerce, simplified',
+                          'Your Trusted B2B Mobile Store',
                           style: TextStyle(
                             fontFamily: 'Inter',
                             fontSize: 14,
@@ -186,10 +173,11 @@ class _SplashScreenState extends State<SplashScreen>
                             borderRadius: BorderRadius.circular(99),
                             child: LinearProgressIndicator(
                               minHeight: 3,
-                              backgroundColor: AppColors.primary.withValues(
-                                alpha: isDark ? 0.22 : 0.12,
+                              backgroundColor:
+                                  const Color(0xFFD4A017).withValues(
+                                alpha: 0.22,
                               ),
-                              color: AppColors.primary.withValues(
+                              color: const Color(0xFFD4A017).withValues(
                                 alpha: 0.55 + (_pulse.value * 0.35),
                               ),
                             ),

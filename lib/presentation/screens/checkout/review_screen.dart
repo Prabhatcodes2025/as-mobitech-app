@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'checkout_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:cartxis_app/core/constants/app_colors.dart';
@@ -13,15 +14,19 @@ import 'package:cartxis_app/presentation/widgets/price_text.dart';
 class ReviewScreen extends StatefulWidget {
   final Map<String, dynamic> checkoutSummary;
   final Map<String, dynamic> selectedAddress;
+  final int? billingAddressId;
   final Map<String, dynamic> selectedShippingMethod;
   final Map<String, dynamic> selectedPaymentMethod;
-  
+  final List<dynamic> paymentMethods;
+
   const ReviewScreen({
     super.key,
     required this.checkoutSummary,
     required this.selectedAddress,
+    this.billingAddressId,
     required this.selectedShippingMethod,
     required this.selectedPaymentMethod,
+    this.paymentMethods = const [],
   });
 
   @override
@@ -39,6 +44,47 @@ class _ReviewScreenState extends State<ReviewScreen> {
   List<Map<String, dynamic>> _cartItems = [];
   bool _isLoading = true;
   bool _isPlacingOrder = false;
+  bool _quoting = false;
+  bool _quoteFailed = false;
+  late Map<String, dynamic> _summary = widget.checkoutSummary;
+  late Map<String, dynamic> _address = widget.selectedAddress;
+  late Map<String, dynamic> _payment = widget.selectedPaymentMethod;
+  int? get _billingId => int.tryParse('${_address['id']}');
+  Future<void> _refreshQuote(Map<String, dynamic> method,
+      {bool changeAddress = false}) async {
+    if (_quoting || _isPlacingOrder) return;
+    setState(() {
+      _quoting = true;
+      _quoteFailed = false;
+    });
+    try {
+      if (changeAddress) {
+        final address = await selectDeliveryAddress(context);
+        if (!mounted || address == null) return;
+        final id = int.parse('${address['id']}');
+        await _checkoutService.setShippingAddress(addressId: id);
+        await _checkoutService.setBillingAddress(
+            addressId: id, useShippingAddress: true);
+        if (!mounted) return;
+        setState(() => _address = address);
+      }
+      final summary = await _checkoutService.getCheckoutSummary(
+          paymentMethod: '${method['code']}');
+      final total =
+          double.tryParse('${summary['grand_total'] ?? summary['total']}');
+      if (total == null || !total.isFinite || total < 0)
+        throw Exception('Invalid total');
+      if (mounted)
+        setState(() {
+          _summary = summary;
+          _payment = method;
+        });
+    } catch (_) {
+      if (mounted) setState(() => _quoteFailed = true);
+    } finally {
+      if (mounted) setState(() => _quoting = false);
+    }
+  }
 
   @override
   void initState() {
@@ -49,6 +95,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
   Future<void> _loadCartItems() async {
     try {
       final cartModel = await _cartService.getCart();
+      if (!mounted) return;
       setState(() {
         _cartItems = cartModel.items.map((item) {
           String imageUrl = '';
@@ -57,9 +104,10 @@ class _ReviewScreenState extends State<ReviewScreen> {
             if (firstImage is String) {
               imageUrl = firstImage;
             } else if (firstImage is Map<String, dynamic>) {
-              imageUrl = firstImage['url']?.toString() ?? 
-                         firstImage['path']?.toString() ?? 
-                         firstImage['image']?.toString() ?? '';
+              imageUrl = firstImage['url']?.toString() ??
+                  firstImage['path']?.toString() ??
+                  firstImage['image']?.toString() ??
+                  '';
             }
           }
           return {
@@ -75,18 +123,62 @@ class _ReviewScreenState extends State<ReviewScreen> {
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
     }
   }
 
-  double get _subtotal => (widget.checkoutSummary['subtotal'] as num?)?.toDouble() ?? 0.0;
-  double get _shipping => (widget.checkoutSummary['shipping_cost'] as num?)?.toDouble() ?? 0.0;
-  double get _tax => (widget.checkoutSummary['tax'] as num?)?.toDouble() ?? 0.0;
-  double get _discount => (widget.checkoutSummary['discount'] as num?)?.toDouble() ?? 0.0;
-  double get _total => (widget.checkoutSummary['total'] as num?)?.toDouble() ?? 0.0;
+  double? _number(dynamic value) => double.tryParse(value?.toString() ?? '');
+  double? _amount(List<String> keys) {
+    final nested = _summary['summary'];
+    for (final key in keys) {
+      final value = _number(_summary[key]) ??
+          (nested is Map ? _number(nested[key]) : null);
+      if (value != null && value.isFinite) return value;
+    }
+    return null;
+  }
 
+  double get _subtotal => _amount(['subtotal', 'sub_total']) ?? 0;
+  double get _shipping =>
+      _amount(
+          ['shipping_cost', 'shipping_amount', 'shipping_total', 'shipping']) ??
+      0;
+  double get _tax => _amount(['tax', 'tax_amount', 'tax_total']) ?? 0;
+  double get _discount =>
+      _amount(['discount', 'discount_amount', 'discount_total']) ?? 0;
+  double get _total => _amount(['grand_total', 'total']) ?? 0;
+  bool get _hasTotal =>
+      _amount(['grand_total', 'total']) != null && _total >= 0;
+
+  String _field(Map address, List<String> keys) {
+    for (final key in keys) {
+      final value = address[key]?.toString().trim() ?? '';
+      if (value.isNotEmpty) return value;
+    }
+    return '';
+  }
+
+  String _company(Map address) {
+    final name = _field(address, ['company', 'full_name', 'name']);
+    if (name.isNotEmpty) return name;
+    return '${address['first_name'] ?? ''} ${address['last_name'] ?? ''}'
+        .trim();
+  }
+
+  String _addressText(Map address) => [
+        _field(address,
+            ['address1', 'address_line1', 'address_line_1', 'address']),
+        _field(address, ['address2', 'address_line2', 'address_line_2']),
+        [
+          address['city'],
+          address['state'],
+          _field(address, ['postal_code', 'zip_code'])
+        ].where((v) => v != null && v.toString().trim().isNotEmpty).join(', '),
+        if (_field(address, ['phone']).isNotEmpty) 'Phone: ${address['phone']}',
+      ].where((v) => v.isNotEmpty).join('\n');
   @override
   void dispose() {
     _notesController.dispose();
@@ -96,24 +188,30 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   Future<void> _placeOrder() async {
+    if (_quoting ||
+        _quoteFailed ||
+        _isPlacingOrder ||
+        _isLoading ||
+        _cartItems.isEmpty ||
+        !_hasTotal) return;
     setState(() {
       _isPlacingOrder = true;
     });
 
     try {
       // Extract required data
-      
-      final shippingAddressId = widget.selectedAddress['id'] as int?;
-      final paymentMethodCode = widget.selectedPaymentMethod['code'] as String?;
+
+      final shippingAddressId = int.tryParse(_address['id'].toString());
+      final paymentMethodCode = _payment['code'] as String?;
       final notes = _notesController.text.trim();
-      
+
       if (shippingAddressId == null) {
         throw Exception('Shipping address is required');
       }
       if (paymentMethodCode == null) {
         throw Exception('Payment method is required');
       }
-      
+
       // Check if Razorpay payment
       if (paymentMethodCode.toLowerCase() == 'razorpay') {
         await _processRazorpayPayment(
@@ -164,20 +262,22 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }) async {
     try {
       // Step 1: get gateway config for UI branding (name, theme)
-      final paymentMethodData = await _checkoutService.setPaymentMethod('razorpay');
-      final gatewayConfig = paymentMethodData['gateway_config'] as Map<String, dynamic>?;
-      final businessName = gatewayConfig?['name'] as String? ?? 'Cartxis';
+      final paymentMethodData =
+          await _checkoutService.setPaymentMethod('razorpay');
+      final gatewayConfig =
+          paymentMethodData['gateway_config'] as Map<String, dynamic>?;
+      final businessName = gatewayConfig?['name'] as String? ?? 'AS Mobitech';
       final themeColor = gatewayConfig?['theme_color'] as String? ?? '#3399cc';
 
       // Step 2: place order first — backend creates internal order + Razorpay order
       final orderResult = await _checkoutService.placeOrder(
         shippingAddressId: shippingAddressId,
+        billingAddressId: _billingId,
         paymentMethod: 'razorpay',
         notes: notes,
       );
 
-      final internalOrderId =
-          (orderResult['order_id'] as num?)?.toInt() ??
+      final internalOrderId = (orderResult['order_id'] as num?)?.toInt() ??
           (orderResult['id'] as num?)?.toInt();
       final orderNumber = orderResult['order_number'] as String? ??
           '#VX-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
@@ -189,7 +289,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
         throw Exception('Order creation failed — no order ID returned');
       }
       if (razorpayOrderId == null || razorpayOrderId.isEmpty) {
-        throw Exception('Razorpay order not created. Check Razorpay gateway configuration.');
+        throw Exception(
+            'Razorpay order not created. Check Razorpay gateway configuration.');
       }
       if (razorpayKey == null || razorpayKey.isEmpty) {
         throw Exception('Razorpay key not found');
@@ -216,7 +317,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
               arguments: {
                 'orderNumber': orderNumber,
                 'totalAmount': _total,
-                'estimatedDelivery': 'Mon, Aug 24',
+                'estimatedDelivery': 'To be confirmed',
               },
             );
           }
@@ -242,7 +343,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(_razorpayService.getErrorMessage(response.code ?? 0)),
+              content:
+                  Text(_razorpayService.getErrorMessage(response.code ?? 0)),
               backgroundColor: Colors.red,
             ),
           );
@@ -263,9 +365,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
       };
 
       // Step 4: open Razorpay checkout with the server-created order ID
-      final amountInPaise = (_total * 100).toInt();
-      final customerPhone = widget.selectedAddress['phone']?.toString() ?? '';
-      final customerEmail = widget.selectedAddress['email']?.toString() ?? '';
+      final amountInPaise = (_total * 100).round();
+      final customerPhone = _address['phone']?.toString() ?? '';
+      final customerEmail = _address['email']?.toString() ?? '';
 
       _razorpayService.openCheckout(
         amount: amountInPaise,
@@ -298,55 +400,59 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }) async {
     try {
       // First, set the payment method to get gateway configuration
-      final paymentMethodData = await _checkoutService.setPaymentMethod('stripe');
-      
-      final gatewayConfig = paymentMethodData['gateway_config'] as Map<String, dynamic>?;
-      
+      final paymentMethodData =
+          await _checkoutService.setPaymentMethod('stripe');
+
+      final gatewayConfig =
+          paymentMethodData['gateway_config'] as Map<String, dynamic>?;
+
       if (gatewayConfig == null) {
         throw Exception('Gateway configuration not available for Stripe');
       }
-      
+
       // Try multiple possible key names for publishable key
-      final publishableKey = gatewayConfig['publishable_key'] as String? ?? 
-                            gatewayConfig['key'] as String? ?? 
-                            gatewayConfig['stripe_key'] as String? ??
-                            gatewayConfig['public_key'] as String?;
-      
+      final publishableKey = gatewayConfig['publishable_key'] as String? ??
+          gatewayConfig['key'] as String? ??
+          gatewayConfig['stripe_key'] as String? ??
+          gatewayConfig['public_key'] as String?;
+
       // Try multiple possible key names for client secret
-      final clientSecret = gatewayConfig['client_secret'] as String? ?? 
-                          gatewayConfig['payment_intent_client_secret'] as String?;
-      
-      final merchantName = gatewayConfig['name'] as String? ?? 
-              gatewayConfig['merchant_name'] as String? ?? 
-              'Cartxis';
-      
+      final clientSecret = gatewayConfig['client_secret'] as String? ??
+          gatewayConfig['payment_intent_client_secret'] as String?;
+
+      final merchantName = gatewayConfig['name'] as String? ??
+          gatewayConfig['merchant_name'] as String? ??
+          'AS Mobitech';
+
       if (publishableKey == null || publishableKey.isEmpty) {
-        throw Exception('Stripe publishable key not found in gateway configuration. Available keys: ${gatewayConfig.keys.join(", ")}');
+        throw Exception(
+            'Stripe publishable key not found in gateway configuration. Available keys: ${gatewayConfig.keys.join(", ")}');
       }
-      
+
       if (clientSecret == null || clientSecret.isEmpty) {
-        throw Exception('Payment intent client secret not found. Backend must create a Payment Intent and return the client_secret.');
+        throw Exception(
+            'Payment intent client secret not found. Backend must create a Payment Intent and return the client_secret.');
       }
-      
+
       // Initialize Stripe with publishable key
       await _stripeService.initialize(publishableKey);
-      
+
       // Small delay to ensure Stripe SDK is fully initialized
       await Future.delayed(const Duration(milliseconds: 300));
-      
+
       // Setup Stripe callbacks
       _stripeService.onSuccess = (String paymentIntentId) async {
         try {
           // placeOrder first (same pattern as Razorpay/PhonePe)
           final result = await _checkoutService.placeOrder(
             shippingAddressId: shippingAddressId,
+            billingAddressId: _billingId,
             paymentMethod: 'stripe',
             notes: notes,
             paymentId: paymentIntentId,
           );
 
-          final internalOrderId =
-              (result['order_id'] as num?)?.toInt() ??
+          final internalOrderId = (result['order_id'] as num?)?.toInt() ??
               (result['id'] as num?)?.toInt();
           final orderNumber = result['order_number'] ??
               '#VX-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
@@ -369,7 +475,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
               arguments: {
                 'orderNumber': orderNumber,
                 'totalAmount': _total,
-                'estimatedDelivery': 'Mon, Aug 24',
+                'estimatedDelivery': 'To be confirmed',
               },
             );
           }
@@ -421,64 +527,70 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
       // Present Stripe payment sheet
       // Get billing address from checkout summary
-      final billingAddressData = widget.checkoutSummary['billing_address'];
-      
+      final billingAddressData = _summary['billing_address'];
+
       // Determine which address to use for billing
       Map<String, dynamic> addressToUse;
-      
+
       if (billingAddressData is Map<String, dynamic>) {
         // Check if it's a flag indicating to use shipping address
-        final useShippingAddress = billingAddressData['use_shipping_address'] == true;
-        
+        final useShippingAddress =
+            billingAddressData['use_shipping_address'] == true;
+
         // Check if billing address has street address (try both field name formats)
-        final hasAddress = (billingAddressData['address1']?.toString() ?? 
-                           billingAddressData['address_line1']?.toString() ?? 
-                           billingAddressData['address_line_1']?.toString() ?? '').isNotEmpty;
-        
+        final hasAddress = (billingAddressData['address1']?.toString() ??
+                billingAddressData['address_line1']?.toString() ??
+                billingAddressData['address_line_1']?.toString() ??
+                '')
+            .isNotEmpty;
+
         if (useShippingAddress || !hasAddress) {
           // Backend says to use shipping address OR billing address is incomplete
-          addressToUse = widget.selectedAddress;
+          addressToUse = _address;
         } else {
           // Use the billing address from checkout summary
           addressToUse = billingAddressData;
         }
       } else {
         // No billing address in summary, use shipping address
-        addressToUse = widget.selectedAddress;
+        addressToUse = _address;
       }
-      
+
       // Map the address fields - API uses different field names (address1, address_line1, or address_line_1)
-      final customerEmail = addressToUse['email']?.toString() ?? widget.selectedAddress['email']?.toString();
-      final customerName = (addressToUse['full_name']?.toString() ?? 
-                           '${addressToUse['first_name'] ?? ''} ${addressToUse['last_name'] ?? ''}'.trim());
+      final customerEmail =
+          addressToUse['email']?.toString() ?? _address['email']?.toString();
+      final customerName = _company(addressToUse);
       final customerPhone = addressToUse['phone']?.toString();
-      final addressLine1 = addressToUse['address1']?.toString() ?? 
-                          addressToUse['address_line1']?.toString() ?? 
-                          addressToUse['address_line_1']?.toString();
-      final addressLine2 = addressToUse['address2']?.toString() ?? 
-                          addressToUse['address_line2']?.toString() ?? 
-                          addressToUse['address_line_2']?.toString();
+      final addressLine1 = addressToUse['address1']?.toString() ??
+          addressToUse['address_line1']?.toString() ??
+          addressToUse['address_line_1']?.toString();
+      final addressLine2 = addressToUse['address2']?.toString() ??
+          addressToUse['address_line2']?.toString() ??
+          addressToUse['address_line_2']?.toString();
       final city = addressToUse['city']?.toString();
       final state = addressToUse['state']?.toString();
-      final postalCode = addressToUse['zip_code']?.toString() ?? 
-                        addressToUse['postal_code']?.toString() ?? 
-                        addressToUse['zipcode']?.toString();
+      final postalCode = addressToUse['zip_code']?.toString() ??
+          addressToUse['postal_code']?.toString() ??
+          addressToUse['zipcode']?.toString();
       final country = addressToUse['country']?.toString() ?? 'IN';
-      
+
       // Validate required fields for Indian regulations
       if (customerName.isEmpty) {
-        throw Exception('Customer name is required. Please update your address.');
+        throw Exception(
+            'Customer name is required. Please update your address.');
       }
       if (addressLine1 == null || addressLine1.isEmpty) {
-        throw Exception('Street address is required. Please update your address with complete street address.');
+        throw Exception(
+            'Street address is required. Please update your address with complete street address.');
       }
       if (city == null || city.isEmpty) {
         throw Exception('City is required. Please update your address.');
       }
       if (postalCode == null || postalCode.isEmpty) {
-        throw Exception('Postal/ZIP code is required. Please update your address with postal code.');
+        throw Exception(
+            'Postal/ZIP code is required. Please update your address with postal code.');
       }
-      
+
       await _stripeService.presentPaymentSheet(
         clientSecret: clientSecret,
         merchantDisplayName: merchantName,
@@ -517,7 +629,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
           await _checkoutService.setPaymentMethod('phonepe');
       final gatewayConfig =
           paymentMethodData['gateway_config'] as Map<String, dynamic>?;
-      final envString      = (gatewayConfig?['environment'] as String?)?.toUpperCase() ?? 'UAT';
+      final envString =
+          (gatewayConfig?['environment'] as String?)?.toUpperCase() ?? 'UAT';
       final sdkEnvironment = (envString == 'PRODUCTION')
           ? PhonePeEnvironment.production
           : PhonePeEnvironment.sandbox;
@@ -526,21 +639,20 @@ class _ReviewScreenState extends State<ReviewScreen> {
       //    to this internal order and returns the authoritative token.
       final orderResult = await _checkoutService.placeOrder(
         shippingAddressId: shippingAddressId,
+        billingAddressId: _billingId,
         paymentMethod: 'phonepe',
         notes: notes,
       );
 
-      final internalOrderId =
-          (orderResult['id'] as num?)?.toInt() ??
+      final internalOrderId = (orderResult['id'] as num?)?.toInt() ??
           (orderResult['order_id'] as num?)?.toInt();
 
-      final merchantId     = (orderResult['merchant_id']      as String?) ?? '';
-      final orderToken     = (orderResult['phonepe_token']    as String?) ?? '';
+      final merchantId = (orderResult['merchant_id'] as String?) ?? '';
+      final orderToken = (orderResult['phonepe_token'] as String?) ?? '';
       final phonePeOrderId = (orderResult['phonepe_order_id'] as String?) ?? '';
 
       if (merchantId.isEmpty || orderToken.isEmpty || phonePeOrderId.isEmpty) {
-        throw Exception(
-            'PhonePe credentials missing from placeOrder response. '
+        throw Exception('PhonePe credentials missing from placeOrder response. '
             'Please ensure PhonePe is configured in the admin panel.');
       }
 
@@ -572,7 +684,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
       }
 
       if (!phonePeResult.isSuccess) {
-        throw Exception(phonePeResult.errorMessage ?? 'PhonePe payment failed.');
+        throw Exception(
+            phonePeResult.errorMessage ?? 'PhonePe payment failed.');
       }
 
       // 5. Verify payment server-side with the internal order_id.
@@ -598,7 +711,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
           arguments: {
             'orderNumber': orderNumber,
             'totalAmount': _total,
-            'estimatedDelivery': 'Mon, Aug 24',
+            'estimatedDelivery': 'To be confirmed',
           },
         );
       }
@@ -634,20 +747,19 @@ class _ReviewScreenState extends State<ReviewScreen> {
       //    paypal_order_id + approve_url.
       final orderResult = await _checkoutService.placeOrder(
         shippingAddressId: shippingAddressId,
+        billingAddressId: _billingId,
         paymentMethod: 'paypal',
         notes: notes,
       );
 
-      final internalOrderId =
-          (orderResult['order_id'] as num?)?.toInt() ??
+      final internalOrderId = (orderResult['order_id'] as num?)?.toInt() ??
           (orderResult['id'] as num?)?.toInt();
 
       final paypalOrderId = orderResult['paypal_order_id'] as String?;
-      final approveUrl    = orderResult['approve_url']    as String?;
+      final approveUrl = orderResult['approve_url'] as String?;
 
       if (paypalOrderId == null || approveUrl == null) {
-        throw Exception(
-            'PayPal order details missing from server response. '
+        throw Exception('PayPal order details missing from server response. '
             'Please ensure PayPal is configured in the admin panel.');
       }
 
@@ -701,7 +813,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
           arguments: {
             'orderNumber': orderNumber,
             'totalAmount': _total,
-            'estimatedDelivery': 'Mon, Aug 24',
+            'estimatedDelivery': 'To be confirmed',
           },
         );
       }
@@ -735,11 +847,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
       // Place the order via API
       final result = await _checkoutService.placeOrder(
         shippingAddressId: shippingAddressId,
+        billingAddressId: _billingId,
         paymentMethod: paymentMethod,
         notes: notes,
       );
-      
-      final orderNumber = result['order_number'] ?? '#VX-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+
+      final orderNumber = result['order_number'] ??
+          '#VX-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
 
       // Backend already clears cart items in placeOrder; treat clear as best-effort
       // so a post-order cart call cannot block success navigation.
@@ -754,8 +868,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
           '/order-success',
           arguments: {
             'orderNumber': orderNumber,
-            'totalAmount': _total,
-            'estimatedDelivery': 'Mon, Aug 24',
+            'totalAmount':
+                _number(result['grand_total'] ?? result['total']) ?? _total,
+            'estimatedDelivery': 'To be confirmed',
           },
         );
       }
@@ -784,10 +899,12 @@ class _ReviewScreenState extends State<ReviewScreen> {
               // App Bar
               SliverAppBar(
                 pinned: true,
+                surfaceTintColor: Colors.transparent,
+                scrolledUnderElevation: 0,
                 elevation: 0,
                 backgroundColor: isDark
-                    ? AppColors.backgroundDark.withOpacity(0.95)
-                    : AppColors.backgroundLight.withOpacity(0.95),
+                    ? AppColors.backgroundDark
+                    : AppColors.backgroundLight,
                 foregroundColor: titleColor,
                 iconTheme: IconThemeData(color: titleColor),
                 leading: IconButton(
@@ -813,7 +930,6 @@ class _ReviewScreenState extends State<ReviewScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Progress Steps
-                      _buildProgressSteps(isDark),
 
                       const SizedBox(height: 24),
 
@@ -961,8 +1077,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final titleColor = isDark ? AppColors.darkText : const Color(0xFF0F172A);
     final mutedColor =
         isDark ? AppColors.darkTextSecondary : Colors.grey.shade600;
-    final chipBg =
-        isDark ? const Color(0xFF334155) : const Color(0xFFF1F1F1);
+    final chipBg = isDark ? const Color(0xFF334155) : const Color(0xFFF1F1F1);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1051,7 +1166,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
             ),
           ),
           StyledPriceText(
-            amount: (item['price'] as num?)?.toDouble() ?? 0.0,
+            amount: (_number(item['price']) ?? 0) * (_number(quantity) ?? 1),
             fontSize: 16,
             fontWeight: FontWeight.w600,
             color: AppColors.primary,
@@ -1061,158 +1176,50 @@ class _ReviewScreenState extends State<ReviewScreen> {
     );
   }
 
-  Widget _buildShippingPaymentSection(bool isDark) {
-    final titleColor = isDark ? AppColors.darkText : const Color(0xFF0F172A);
-    final mutedColor =
-        isDark ? AppColors.darkTextSecondary : Colors.grey.shade600;
-    final chipBg =
-        isDark ? const Color(0xFF334155) : const Color(0xFFF1F1F1);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Shipping & Payment',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: titleColor,
-          ),
-        ),
-        const SizedBox(height: 12),
-        _buildInfoCard(
-          isDark: isDark,
-          icon: Icons.location_on,
-          title: 'SHIPPING ADDRESS',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                widget.selectedAddress['name'] ?? 'Shipping Address',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: titleColor,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${widget.selectedAddress['address'] ?? ''}\n${widget.selectedAddress['city'] ?? ''}, ${widget.selectedAddress['state'] ?? ''} ${widget.selectedAddress['postal_code'] ?? ''}',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: mutedColor,
-                  height: 1.5,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        _buildInfoCard(
-          isDark: isDark,
-          icon: Icons.receipt_long,
-          title: 'BILLING ADDRESS',
-          child: Text(
-            'Same as shipping address',
-            style: TextStyle(
-              fontSize: 14,
-              color: mutedColor,
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        _buildInfoCard(
-          isDark: isDark,
-          icon: Icons.local_shipping,
-          title: 'SHIPPING METHOD',
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
+  Widget _buildShippingPaymentSection(bool isDark) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildInfoCard(
+              isDark: isDark,
+              icon: Icons.location_on,
+              title: 'DELIVERY ADDRESS',
+              child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      widget.selectedShippingMethod['name'] ??
-                          'Standard Shipping',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: titleColor,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      widget.selectedShippingMethod['description'] ??
-                          'Delivery information',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: mutedColor,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              StyledPriceText(
-                amount:
-                    (widget.checkoutSummary['shipping_cost'] as num?)
-                            ?.toDouble() ??
-                        0.0,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: titleColor,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        _buildInfoCard(
-          isDark: isDark,
-          icon: Icons.credit_card,
-          title: 'PAYMENT METHOD',
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: chipBg,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  (widget.selectedPaymentMethod['code'] ?? 'PAYMENT')
-                      .toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isDark
-                        ? AppColors.primaryLight
-                        : const Color(0xFF1A1F71),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  widget.selectedPaymentMethod['name'] ??
-                      'Selected payment method',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: titleColor,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
+                    Text(_company(_address)),
+                    Text(_addressText(_address)),
+                    TextButton(
+                        onPressed: _quoting || _isPlacingOrder
+                            ? null
+                            : () =>
+                                _refreshQuote(_payment, changeAddress: true),
+                        child: const Text('Change'))
+                  ])),
+          const SizedBox(height: 16),
+          const Text('Payment Method',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          ...(widget.paymentMethods.isEmpty
+                  ? [_payment]
+                  : widget.paymentMethods)
+              .whereType<Map>()
+              .map((m) => RadioListTile<String>(
+                  contentPadding: EdgeInsets.zero,
+                  value: '${m['code']}',
+                  groupValue: '${_payment['code']}',
+                  title: Text(m['code'] == 'cod'
+                      ? 'Cash on Delivery'
+                      : '${m['name'] ?? m['code']}'),
+                  onChanged: _quoting || _isPlacingOrder
+                      ? null
+                      : (_) => _refreshQuote(Map<String, dynamic>.from(m)))),
+          if (_quoting) const LinearProgressIndicator(),
+          if (_quoteFailed)
+            TextButton(
+                onPressed: () => _refreshQuote(_payment, changeAddress: true),
+                child: const Text(
+                    'Checkout update failed. Select address and retry.')),
+        ],
+      );
 
   Widget _buildInfoCard({
     required bool isDark,
@@ -1267,7 +1274,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
               ),
               GestureDetector(
                 onTap: () {
-                  // Handle edit action
+                  if (!_isPlacingOrder) Navigator.pop(context);
                 },
                 child: const Text(
                   'Edit',
@@ -1327,9 +1334,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
             decoration: InputDecoration(
               hintText: 'Add a note to your order (optional)',
               hintStyle: TextStyle(
-                color: isDark
-                    ? AppColors.darkTextSecondary
-                    : Colors.grey[400],
+                color: isDark ? AppColors.darkTextSecondary : Colors.grey[400],
                 fontSize: 14,
               ),
               border: InputBorder.none,
@@ -1381,16 +1386,38 @@ class _ReviewScreenState extends State<ReviewScreen> {
             children: [
               _buildSummaryRow('Subtotal', _subtotal, isDark: isDark),
               const SizedBox(height: 12),
-              _buildSummaryRow('Shipping', _shipping, isDark: isDark),
+              if (_amount([
+                    'shipping_cost',
+                    'shipping_amount',
+                    'shipping_total',
+                    'shipping'
+                  ]) !=
+                  null)
+                _shipping == 0
+                    ? const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('Shipping'),
+                          Text('FREE',
+                              style: TextStyle(
+                                color: Colors.green,
+                                fontWeight: FontWeight.bold,
+                              )),
+                        ],
+                      )
+                    : _buildSummaryRow('Shipping', _shipping, isDark: isDark)
+              else
+                const Text('Shipping charge not supplied by server'),
               const SizedBox(height: 12),
               _buildSummaryRow('Tax (Estimated)', _tax, isDark: isDark),
               const SizedBox(height: 12),
-              _buildSummaryRow(
-                'Discount (SummerSale)',
-                -_discount,
-                isDark: isDark,
-                color: const Color(0xFF10B981),
-              ),
+              if (_discount > 0)
+                _buildSummaryRow(
+                  'Discount',
+                  -_discount,
+                  isDark: isDark,
+                  color: const Color(0xFF10B981),
+                ),
               const SizedBox(height: 16),
               Container(
                 height: 1,
@@ -1466,9 +1493,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
           color: isDark ? const Color(0xFF1E293B) : Colors.white,
           border: Border(
             top: BorderSide(
-              color: isDark
-                  ? AppColors.darkDivider
-                  : const Color(0xFFE2E8F0),
+              color: isDark ? AppColors.darkDivider : const Color(0xFFE2E8F0),
             ),
           ),
           boxShadow: [
@@ -1485,9 +1510,16 @@ class _ReviewScreenState extends State<ReviewScreen> {
             width: double.infinity,
             height: 56,
             child: ElevatedButton(
-              onPressed: _isPlacingOrder ? null : _placeOrder,
+              onPressed: (_quoting ||
+                      _quoteFailed ||
+                      _isPlacingOrder ||
+                      _isLoading ||
+                      _cartItems.isEmpty ||
+                      !_hasTotal)
+                  ? null
+                  : _placeOrder,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
+                backgroundColor: Colors.red.shade700,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -1512,7 +1544,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Text(
-                            'Place Order',
+                            'Order Now',
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
